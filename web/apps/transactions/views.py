@@ -50,8 +50,10 @@ def get_review_preset(request):
 
 
 def get_review_report_handle(request):
-    report_handle = request.GET.get('report_handle', 'cash-report')
-    if report_handle not in {'cash-report', 'product-report'}:
+    from reports.views import REPORT_CLASSES_REGISTRY
+
+    report_handle = request.GET.get('report_handle')
+    if report_handle not in REPORT_CLASSES_REGISTRY:
         return 'cash-report'
     return report_handle
 
@@ -536,6 +538,12 @@ class TransactionListView(PermissionRequiredMixin, ListView):
                 is_verified=False,
                 created_at__date__range=(self.date_from, self.date_to),
             )
+            if self.report_handle == 'candle-report':
+                queryset = queryset.filter(item__item_type__handle='candle')
+            elif self.report_handle == 'product-report':
+                queryset = queryset.filter(
+                    item__item_type__is_product_group=True,
+                )
             if self.request.user.has_perm('transactions.verify_transaction'):
                 return queryset.order_by('-created_at')
         if (not self.request.user.has_perm('transactions.view_all_transactions')):
@@ -552,6 +560,7 @@ class TransactionListView(PermissionRequiredMixin, ListView):
                 raise PermissionDenied
             self.date_from = parse_date(request.GET.get('date_from', ''))
             self.date_to = parse_date(request.GET.get('date_to', ''))
+            self.report_handle = get_review_report_handle(request)
             if (
                 self.date_from is None
                 or self.date_to is None
@@ -567,7 +576,7 @@ class TransactionListView(PermissionRequiredMixin, ListView):
             context['date_from'] = self.date_from
             context['date_to'] = self.date_to
             context['period_preset'] = get_review_preset(self.request)
-            context['report_handle'] = get_review_report_handle(self.request)
+            context['report_handle'] = self.report_handle
             context['can_proceed_report'] = (
                 self.request.user.has_perm('transactions.verify_transaction')
                 and self.request.user.has_perm('reports.add_report')

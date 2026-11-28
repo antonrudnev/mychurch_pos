@@ -136,6 +136,16 @@ class BaseReportView(PermissionRequiredMixin, TemplateView):
         })
         return f"{reverse('reports:generate_report', args=[self.report_handle])}?{query}"
 
+    def get_unverified_transactions(self, date_from, date_to):
+        return Transaction.objects.filter(
+            is_deleted=False,
+            is_verified=False,
+            created_at__date__range=(date_from, date_to),
+        )
+
+    def get_unverified_count(self, date_from, date_to):
+        return self.get_unverified_transactions(date_from, date_to).count()
+
     def get(self, request, *args, **kwargs):
         if request.GET.get('select_period') == '1':
             date_from = parse_date(request.GET.get('date_from', ''))
@@ -177,11 +187,7 @@ class BaseReportView(PermissionRequiredMixin, TemplateView):
         )
         has_unverified = (
             not can_skip_unverified_check
-            and Transaction.objects.filter(
-                is_deleted=False,
-                is_verified=False,
-                created_at__date__range=(date_from, date_to),
-            ).exists()
+            and self.get_unverified_transactions(date_from, date_to).exists()
         )
         if has_unverified:
             return redirect(
@@ -470,16 +476,6 @@ class CashReportView(BaseReportView):
 
         bank_terminal_sales = bank_terminal_total - donate_total if bank_terminal_total and donate_total else 0
 
-        not_verified_status = (
-            Transaction.objects
-            .filter(
-                is_deleted=False,
-                is_verified=False,
-                created_at__date__range=date_range,
-            )
-            .count()
-        )
-
         context = {
             'report_handle': self.report_handle,
             'report_type_name': self.report_type_name,
@@ -503,7 +499,10 @@ class CashReportView(BaseReportView):
             'donate_total': donate_total,
             'other_treby_data': other_treby_data,
             'other_expense_data': other_expense_data,
-            'not_verified_status':not_verified_status,
+            'not_verified_status': self.get_unverified_count(
+                date_from,
+                date_to,
+            ),
             'unverified_review_url': self.get_unverified_review_url(
                 date_from,
                 date_to,
@@ -527,6 +526,11 @@ class ProductReportView(BaseReportView):
             item__item_type__is_product_group=True,
             is_deleted=False,
             created_at__date__range=(date_from, date_to),
+        )
+
+    def get_unverified_transactions(self, date_from, date_to):
+        return self.get_report_transactions(date_from, date_to).filter(
+            is_verified=False,
         )
 
     def get_report_context(self, form):
@@ -560,6 +564,10 @@ class ProductReportView(BaseReportView):
             'date_to': date_to,
             'current_time': timezone.now(),
             'current_user': self.request.user,
+            'not_verified_status': self.get_unverified_count(
+                date_from,
+                date_to,
+            ),
             'is_saving': False,
         }
 
@@ -574,6 +582,11 @@ class CandleReportView(BaseReportView):
             item__item_type__handle='candle',
             is_deleted=False,
             created_at__date__range=(date_from, date_to),
+        )
+
+    def get_unverified_transactions(self, date_from, date_to):
+        return self.get_report_transactions(date_from, date_to).filter(
+            is_verified=False,
         )
 
     def get_report_context(self, form):
@@ -607,6 +620,10 @@ class CandleReportView(BaseReportView):
             'date_to': date_to,
             'current_time': timezone.now(),
             'current_user': self.request.user,
+            'not_verified_status': self.get_unverified_count(
+                date_from,
+                date_to,
+            ),
             'is_saving': False,
         }
 

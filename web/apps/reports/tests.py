@@ -479,6 +479,47 @@ class ProductReportTests(TestCase):
             f"{reverse('transactions:transaction_list')}?unverified=1&date_from=2025-01-02&date_to=2025-01-02&preset=custom&report_handle=product-report",
         )
 
+    def test_unverified_non_product_transaction_does_not_redirect(self):
+        Transaction.objects.create(
+            item=self.non_product,
+            price=Decimal('20.00'),
+            quantity=1,
+            cashier=self.user,
+            created_at=timezone.make_aware(datetime(2025, 1, 2, 12)),
+        )
+
+        response = self.client.get(self.generate_url, self.date_range)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context_data['not_verified_status'], 0)
+
+    def test_preview_warns_when_unverified_transactions_exist(self):
+        verify_permission = Permission.objects.get(
+            content_type__app_label='transactions',
+            codename='verify_transaction',
+        )
+        self.user.user_permissions.add(verify_permission)
+        Transaction.objects.create(
+            item=self.product,
+            price=Decimal('10.00'),
+            quantity=1,
+            cashier=self.user,
+            created_at=timezone.make_aware(datetime(2025, 1, 2, 12)),
+        )
+
+        response = self.client.get(
+            self.generate_url,
+            {**self.date_range, 'skip_unverified_check': '1'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context_data['not_verified_status'], 1)
+        self.assertContains(response, 'id="save-date-form"')
+        self.assertContains(
+            response,
+            'Внимание! Обнаружены неподтвержденные транзакции.',
+        )
+
     def test_report_groups_active_product_sales_by_name_and_transaction_price(self):
         response = self.client.get(self.generate_url, self.date_range)
 
@@ -529,6 +570,7 @@ class ProductReportTests(TestCase):
         self.assertEqual(report.report_type.handle, 'product-report')
         self.assertIn('62', report.dump)
         self.assertIn('Тестовый товар', report.dump)
+        self.assertNotIn('class="report-actions"', report.dump)
 
         pdf_response = self.client.get(
             reverse('reports:product_report_pdf'),
@@ -559,6 +601,62 @@ class CandleReportTests(TestCase):
             'date_from': '2025-01-02',
             'date_to': '2025-01-02',
         }
+
+    def test_unverified_non_candle_transaction_does_not_redirect(self):
+        product_type = ItemType.objects.create(
+            name='Товарная группа',
+            handle='candle-report-product-group',
+            is_product_group=True,
+        )
+        product = Item.objects.create(
+            item_type=product_type,
+            name='Тестовый товар',
+            handle='candle-report-non-candle-item',
+        )
+        Transaction.objects.create(
+            item=product,
+            price=Decimal('10.00'),
+            quantity=1,
+            cashier=self.user,
+            created_at=timezone.make_aware(datetime(2025, 1, 2, 12)),
+        )
+
+        response = self.client.get(self.generate_url, self.date_range)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context_data['not_verified_status'], 0)
+
+    def test_preview_warns_when_unverified_transactions_exist(self):
+        verify_permission = Permission.objects.get(
+            content_type__app_label='transactions',
+            codename='verify_transaction',
+        )
+        self.user.user_permissions.add(verify_permission)
+        candle = Item.objects.create(
+            item_type=ItemType.objects.get(handle='candle'),
+            name='Тестовая свеча',
+            handle='candle-report-unverified-test-item',
+        )
+        Transaction.objects.create(
+            item=candle,
+            price=Decimal('5.00'),
+            quantity=1,
+            cashier=self.user,
+            created_at=timezone.make_aware(datetime(2025, 1, 2, 12)),
+        )
+
+        response = self.client.get(
+            self.generate_url,
+            {**self.date_range, 'skip_unverified_check': '1'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context_data['not_verified_status'], 1)
+        self.assertContains(response, 'id="save-date-form"')
+        self.assertContains(
+            response,
+            'Внимание! Обнаружены неподтвержденные транзакции.',
+        )
 
     def test_report_filters_candle_item_type_and_supports_saving_and_pdf(self):
         candle_type = ItemType.objects.get(handle='candle')
@@ -622,6 +720,7 @@ class CandleReportTests(TestCase):
         self.assertEqual(report.report_type.handle, 'candle-report')
         self.assertIn('Тестовая свеча', report.dump)
         self.assertNotIn('Не свеча', report.dump)
+        self.assertNotIn('class="report-actions"', report.dump)
 
         pdf_response = self.client.get(
             reverse('reports:candle_report_pdf'),

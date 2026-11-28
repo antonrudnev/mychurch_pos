@@ -137,7 +137,21 @@ class TransactionViewsTests(TestCase):
                 codename='add_report',
             )
         )
-        matching_transaction = self.create_transaction(self.user)
+        product_type = ItemType.objects.create(
+            name='Товарная группа',
+            handle='verification-review-product',
+            is_product_group=True,
+        )
+        product_item = Item.objects.create(
+            item_type=product_type,
+            name='Товар для проверки',
+            handle='verification-review-product-item',
+            price=Decimal('12.50'),
+        )
+        matching_transaction = self.create_transaction(
+            self.user,
+            item=product_item,
+        )
         matching_transaction.created_at = timezone.make_aware(datetime(2025, 1, 2, 12))
         matching_transaction.save(update_fields=['created_at'])
 
@@ -152,11 +166,20 @@ class TransactionViewsTests(TestCase):
         )
         outside_range_transaction.save(update_fields=['created_at'])
 
-        other_cashier_transaction = self.create_transaction(self.other_user)
+        other_cashier_transaction = self.create_transaction(
+            self.other_user,
+            item=product_item,
+        )
         other_cashier_transaction.created_at = timezone.make_aware(
             datetime(2025, 1, 2, 14)
         )
         other_cashier_transaction.save(update_fields=['created_at'])
+
+        non_product_transaction = self.create_transaction(self.user)
+        non_product_transaction.created_at = timezone.make_aware(
+            datetime(2025, 1, 2, 15)
+        )
+        non_product_transaction.save(update_fields=['created_at'])
 
         response = self.client.get(
             reverse('transactions:transaction_list'),
@@ -180,6 +203,7 @@ class TransactionViewsTests(TestCase):
             listed_ids,
             {matching_transaction.pk, other_cashier_transaction.pk},
         )
+        self.assertNotIn(non_product_transaction.pk, listed_ids)
         self.assertEqual(response.context['paginator'].count, 2)
         self.assertContains(
             response,
@@ -213,6 +237,96 @@ class TransactionViewsTests(TestCase):
             manage_response,
             f'href="{reverse("transactions:transaction_list")}?unverified=1&amp;date_from=2025-01-02&amp;date_to=2025-01-02&amp;preset=last-week&amp;report_handle=product-report&amp;page=1"',
         )
+
+    def test_candle_review_filters_and_uses_candle_report(self):
+        self.grant_permission(self.user, 'verify_transaction')
+        self.user.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label='reports',
+                codename='add_report',
+            )
+        )
+        candle_type, _created = ItemType.objects.get_or_create(
+            handle='candle',
+            defaults={'name': 'Свечи для проверки'},
+        )
+        candle_item = Item.objects.create(
+            item_type=candle_type,
+            name='Свеча для проверки',
+            handle='verification-review-candle-item',
+            price=Decimal('5.00'),
+        )
+        candle_transaction = self.create_transaction(
+            self.user,
+            item=candle_item,
+        )
+        candle_transaction.created_at = timezone.make_aware(
+            datetime(2025, 1, 2, 12)
+        )
+        candle_transaction.save(update_fields=['created_at'])
+
+        non_candle_transaction = self.create_transaction(self.user)
+        non_candle_transaction.created_at = timezone.make_aware(
+            datetime(2025, 1, 2, 13)
+        )
+        non_candle_transaction.save(update_fields=['created_at'])
+
+        response = self.client.get(
+            reverse('transactions:transaction_list'),
+            {
+                'unverified': '1',
+                'date_from': '2025-01-02',
+                'date_to': '2025-01-02',
+                'preset': 'last-week',
+                'report_handle': 'candle-report',
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            {transaction.pk for transaction in response.context['transactions']},
+            {candle_transaction.pk},
+        )
+        self.assertEqual(response.context['report_handle'], 'candle-report')
+        self.assertContains(
+            response,
+            f'href="{reverse("reports:generate_report", args=["candle-report"])}?date_from=2025-01-02&amp;date_to=2025-01-02&amp;preset=last-week&amp;skip_unverified_check=1&amp;report_handle=candle-report"',
+        )
+        self.assertContains(
+            response,
+            'select_period=1&amp;preserve_dates=1&amp;preset=last-week&amp;date_from=2025-01-02&amp;date_to=2025-01-02&amp;report_handle=candle-report',
+        )
+
+    def test_unknown_review_report_handle_falls_back_to_cash_report(self):
+        self.grant_permission(self.user, 'verify_transaction')
+        self.user.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label='reports',
+                codename='add_report',
+            )
+        )
+
+        response = self.client.get(
+            reverse('transactions:transaction_list'),
+            {
+                'unverified': '1',
+                'date_from': '2025-01-02',
+                'date_to': '2025-01-02',
+                'report_handle': 'unknown-report',
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['report_handle'], 'cash-report')
+        self.assertIn(
+            reverse('reports:generate_report', args=['cash-report']),
+            response.context['proceed_report_url'],
+        )
+        self.assertIn(
+            reverse('reports:generate_report', args=['cash-report']),
+            response.context['report_return_url'],
+        )
+
     def test_verification_review_requires_verify_permission_and_valid_dates(self):
         url = reverse('transactions:transaction_list')
         query = {'unverified': '1', 'date_from': '2025-01-02', 'date_to': '2025-01-02'}

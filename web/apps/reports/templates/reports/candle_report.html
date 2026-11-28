@@ -222,7 +222,7 @@
     {% if not is_saving %}
         <div class="report-actions">
             <a href="{{ date_range_return_url }}" class="btn btn-back">⬅ Вернуться</a>
-            <form method="post" style="margin: 0;">
+            <form method="post" style="margin: 0;" id="save-date-form">
                 {% csrf_token %}
                 <input type="hidden" name="date_from" value="{{ date_from|date:'Y-m-d' }}">
                 <input type="hidden" name="date_to" value="{{ date_to|date:'Y-m-d' }}">
@@ -241,5 +241,20 @@
             {% endif %}
         </div>
     {% endif %}
+
+    <script>
+        const saveForm = document.getElementById('save-date-form');
+        if (saveForm) {
+            saveForm.addEventListener('submit', function(event) {
+                const notVerifiedStatus = parseInt("{{ not_verified_status|default:0 }}", 10);
+                if (notVerifiedStatus > 0) {
+                    const userConfirmed = confirm("Внимание! Обнаружены неподтвержденные транзакции. Вы уверены, что хотите продолжить сохранение?");
+                    if (!userConfirmed) {
+                        event.preventDefault();
+                    }
+                }
+            });
+        }
+    </script>
 </body>
 </html>
