@@ -83,5 +83,5 @@ class TestEnvironmentIndicatorTests(TestCase):
     def test_production_environment_keeps_default_navigation_without_label(self):
         response = self.client.get(reverse('welcome_landing'))
 
-        self.assertContains(response, 'bg-body-tertiary border-subtle')
+        self.assertContains(response, 'bg-body-tertiary border-bottom')
         self.assertNotContains(response, 'title="Тестовая среда">ТЕСТ</span>')

@@ -348,10 +348,12 @@ class CashReportDateRangeTests(TestCase):
         self.assertContains(response, 'data-application-today="2025-01-02"')
 
     def test_staff_data_displays_transaction_totals(self):
-        staff_type = ItemType.objects.create(
-            name='Содержание причта',
-            handle='staff-clergy',
-            order_number=2,
+        staff_type, _ = ItemType.objects.get_or_create(
+            handle='staff',
+            defaults={
+                'name': 'Содержание причта',
+                'order_number': 2,
+            },
         )
         staff_item = Item.objects.create(
             item_type=staff_type,
@@ -364,12 +366,13 @@ class CashReportDateRangeTests(TestCase):
             price=Decimal('25.50'),
             quantity=2,
             cashier=self.user,
-            created_at=timezone.make_aware(datetime(2025, 1, 2, 12)),
+            is_verified=True,
+            created_at=timezone.make_aware(datetime(2025, 1, 10, 12)),
         )
 
         response = self.client.get(
             self.generate_url,
-            {'date_from': '2025-01-02', 'date_to': '2025-01-02'},
+            {'date_from': '2025-01-10', 'date_to': '2025-01-10'},
         )
 
         self.assertEqual(response.status_code, 200)
@@ -765,7 +768,7 @@ class ReportManagementTests(TestCase):
         self.user.user_permissions.add(permission)
 
     def test_user_without_management_permissions_sees_plain_report_name(self):
-        response = self.client.get(reverse('reports:report_list'))
+        response = self.client.get(reverse('reports:home'))
 
         self.assertContains(response, 'Исходное название')
         self.assertNotContains(response, f'href="{self.manage_url}"')
@@ -776,14 +779,14 @@ class ReportManagementTests(TestCase):
 
         response = self.client.get(self.manage_url)
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Сохранить название')
+        self.assertContains(response, 'Сохранить')
         self.assertNotContains(response, 'Удалить отчет')
 
         response = self.client.post(
             self.manage_url,
             {'action': 'rename', 'name': 'Новое название'},
         )
-        self.assertRedirects(response, reverse('reports:report_list'))
+        self.assertRedirects(response, reverse('reports:home'))
         self.report.refresh_from_db()
         self.assertEqual(self.report.name, 'Новое название')
 
@@ -796,8 +799,8 @@ class ReportManagementTests(TestCase):
 
         response = self.client.get(self.manage_url)
         self.assertEqual(response.status_code, 200)
-        self.assertNotContains(response, 'Сохранить название')
-        self.assertContains(response, 'Удалить отчет')
+        self.assertNotContains(response, 'Сохранить')
+        self.assertContains(response, 'Удалить')
 
         response = self.client.post(
             self.manage_url,
@@ -807,7 +810,7 @@ class ReportManagementTests(TestCase):
         self.assertTrue(Report.objects.filter(pk=self.report.pk).exists())
 
         response = self.client.post(self.manage_url, {'action': 'delete'})
-        self.assertRedirects(response, reverse('reports:report_list'))
+        self.assertRedirects(response, reverse('reports:home'))
         self.assertFalse(Report.objects.filter(pk=self.report.pk).exists())
 
     def test_report_title_and_open_link_have_distinct_destinations(self):
