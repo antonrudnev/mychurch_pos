@@ -17,83 +17,81 @@
             </h1>
         </div>
 
-        <div class="my-4">
-            {% for transaction in transactions %}
-                <a href="{% url 'transactions:transaction_manage' transaction.id %}{% if is_verification_review %}?unverified=1&amp;date_from={{ date_from|date:'Y-m-d' }}&amp;date_to={{ date_to|date:'Y-m-d' }}&amp;preset={{ period_preset }}&amp;report_handle={{ report_handle }}&amp;page={{ page_obj.number }}{% else %}?page={{ page_obj.number }}{% endif %}"
-                   class="link-body-emphasis text-decoration-none">
-                    <div class="d-flex flex-column flex-md-row justify-content-between gap-2 py-3">
-                        <div>
-                            <h2 class="fw-normal h5 mb-1">
-                                {{ transaction.item.name }}
-                            </h2>
-                            <p class="text-body-secondary mb-0 fs-6 fw-light d-flex align-items-center flex-wrap gap-1">
-                                <span class="fw-normal small text-uppercase me-1">[{{ transaction.item.item_type.name }}]</span>
-                                <span>{{ transaction.created_at|date:"d.m.Y H:i" }}</span>
-                                {% if transaction.is_verified %}
-                                    <i class="bi bi-check-circle-fill text-success small" title="Подтверждена" aria-label="Подтверждена"></i>
-                                {% endif %}
-                                {% if transaction.incoming_source %}
-                                    <span class="d-none d-md-inline-block badge rounded-pill bg-info-subtle text-info-emphasis fw-normal ms-1"
-                                        title="Создано на основе документа: {{ transaction.incoming_source.document.original_name }} (строка №{{ transaction.incoming_source.row_number }})">
-                                        <i class="bi bi-camera me-1"></i>Фотоскан
-                                    </span>
-                                {% endif %}
-                            </p>
-                        </div>
-                        <div class="text-md-end flex-shrink-0">
-                            <div class="text-nowrap">
-                                {% if transaction.item.price is None %}
-                                    {{ transaction.quantity }} шт.
-                                {% elif transaction.item.price == 0 %}
-                                    {{ transaction.price }} ₽
-                                {% else %}
-                                    {{ transaction.quantity }} × {{ transaction.price }} ₽ = {{ transaction.total_cost }} ₽
-                                {% endif %}
-                            </div>
-                            <div class="d-flex justify-content-end">
-                                {% if perms.transactions.view_all_transactions or perms.transactions.verify_transaction %}
-                                    <div class="{% if transaction.cashier == user %}text-body-secondary{% else %}text-primary{% endif %} small">
-                                        {{ transaction.cashier.get_full_name|default:transaction.cashier.username }}
+        {% with badge_cls="badge rounded-pill bg-info-subtle text-info-emphasis fw-normal" %}
+            <div class="my-4">
+                {% for transaction in transactions %}
+                    {% with scan_title="Создано на основе документа: "|add:transaction.incoming_source.document.original_name %}
+                        <a href="{% url 'transactions:transaction_manage' transaction.id %}?{% if is_verification_review %}unverified=1&amp;date_from={{ date_from|date:'Y-m-d' }}&amp;date_to={{ date_to|date:'Y-m-d' }}&amp;preset={{ period_preset }}&amp;report_handle={{ report_handle }}&amp;{% endif %}page={{ page_obj.number }}"
+                           class="link-body-emphasis text-decoration-none">
+                            <div class="d-flex flex-column flex-md-row justify-content-between gap-2 py-3">
+                                <div>
+                                    <div class="d-flex justify-content-between align-items-start gap-2">
+                                        <h2 class="fw-normal h5 mb-1">
+                                            {{ transaction.item.name }}
+                                        </h2>
+                                        {% if transaction.incoming_source %}
+                                            <span class="d-md-none flex-shrink-0 {{ badge_cls }}"
+                                                  title="{{ scan_title }} (строка №{{ transaction.incoming_source.row_number }})">
+                                                <i class="bi bi-camera me-1" aria-hidden="true"></i>Фотоскан
+                                            </span>
+                                        {% endif %}
                                     </div>
-                                {% endif %}
-                                {% if transaction.incoming_source %}
-                                    <span class="d-md-none ms-auto badge rounded-pill bg-info-subtle text-info-emphasis fw-normal ms-1"
-                                        title="Создано на основе документа: {{ transaction.incoming_source.document.original_name }} (строка №{{ transaction.incoming_source.row_number }})">
-                                        <i class="bi bi-camera me-1"></i>Фотоскан
-                                    </span>
-                                {% endif %}
+                                    <p class="text-body-secondary mb-0 fs-6 fw-light d-flex align-items-center flex-wrap gap-1">
+                                        <span class="fw-normal small text-uppercase me-1">[{{ transaction.item.item_type.name }}]</span>
+                                        <span>{{ transaction.created_at|date:"d.m.Y H:i" }}</span>
+                                        {% if transaction.is_verified %}
+                                            <i class="bi bi-check-circle-fill text-success small" title="Подтверждена" aria-label="Подтверждена"></i>
+                                        {% endif %}
+                                        {% if transaction.incoming_source %}
+                                            <span class="d-none d-md-inline-block ms-1 {{ badge_cls }}"
+                                                  title="{{ scan_title }} (строка №{{ transaction.incoming_source.row_number }})">
+                                                <i class="bi bi-camera me-1" aria-hidden="true"></i>Фотоскан
+                                            </span>
+                                        {% endif %}
+                                    </p>
+                                </div>
+                                <div class="d-flex d-md-block justify-content-between align-items-center gap-2 text-md-end flex-shrink-0">
+                                    <div class="text-nowrap">
+                                        {% if transaction.item.price is None %}
+                                            {{ transaction.quantity }} шт.
+                                        {% elif transaction.item.price == 0 %}
+                                            {{ transaction.price }} ₽
+                                        {% else %}
+                                            {{ transaction.quantity }} × {{ transaction.price }} ₽ = {{ transaction.total_cost }} ₽
+                                        {% endif %}
+                                    </div>
+                                    {% if perms.transactions.view_all_transactions or perms.transactions.verify_transaction %}
+                                        <div class="{% if transaction.cashier == user %}text-body-secondary{% else %}text-primary{% endif %} small">
+                                            {{ transaction.cashier.get_full_name|default:transaction.cashier.username }}
+                                        </div>
+                                    {% endif %}
+                                </div>
                             </div>
-                        </div>
+                        </a>
+                    {% endwith %}
+                    {% if not forloop.last %}
+                        <hr class="my-2">
+                    {% endif %}
+                {% empty %}
+                    <div class="text-center py-5">
+                        <p class="fw-light text-uppercase small text-body-secondary mb-0">
+                            {% if is_verification_review %}Неподтверждённые транзакции в системе{% else %}Транзакций пока нет{% endif %}
+                        </p>
                     </div>
-                </a>
-                {% if not forloop.last %}
-                    <hr class="my-2">
-                {% endif %}
-            {% empty %}
-                <div class="text-center py-5">
-                    <p class="fw-light text-uppercase small text-body-secondary mb-0">
-                        {% if is_verification_review %}Неподтверждённые транзакции в системе{% else %}Транзакций пока нет{% endif %}
-                    </p>
-                </div>
-            {% endfor %}
-        </div>
+                {% endfor %}
+            </div>
+        {% endwith %}
 
         {% if is_paginated %}
             <nav aria-label="Навигация по списку транзакций" class="my-4">
                 <ul class="pagination pagination-sm justify-content-center m-0 gap-1">
-                    {% if page_obj.has_previous %}
-                        <li class="page-item">
-                            <a class="page-link text-body-secondary"
-                               href="?{% if is_verification_review %}unverified=1&amp;date_from={{ date_from|date:'Y-m-d' }}&amp;date_to={{ date_to|date:'Y-m-d' }}&amp;preset={{ period_preset }}&amp;report_handle={{ report_handle }}&amp;{% endif %}page={{ page_obj.previous_page_number }}"
-                               aria-label="Предыдущая">
-                                <i class="bi bi-chevron-left" aria-hidden="true"></i>
-                            </a>
-                        </li>
-                    {% else %}
-                        <li class="page-item disabled">
-                            <span class="page-link text-body-tertiary"><i class="bi bi-chevron-left" aria-hidden="true"></i></span>
-                        </li>
-                    {% endif %}
+                    <li class="page-item {% if not page_obj.has_previous %}disabled{% endif %}">
+                        <a class="page-link {% if page_obj.has_previous %}text-body-secondary{% else %}text-body-tertiary{% endif %}"
+                           href="{% if page_obj.has_previous %}?{% if is_verification_review %}unverified=1&amp;date_from={{ date_from|date:'Y-m-d' }}&amp;date_to={{ date_to|date:'Y-m-d' }}&amp;preset={{ period_preset }}&amp;report_handle={{ report_handle }}&amp;{% endif %}page={{ page_obj.previous_page_number }}{% else %}#{% endif %}"
+                           aria-label="Предыдущая" {% if not page_obj.has_previous %}tabindex="-1" aria-disabled="true"{% endif %}>
+                            <i class="bi bi-chevron-left" aria-hidden="true"></i>
+                        </a>
+                    </li>
 
                     {% for num in page_obj.paginator.page_range %}
                         {% if page_obj.number == num %}
@@ -110,35 +108,28 @@
                         {% endif %}
                     {% endfor %}
 
-                    {% if page_obj.has_next %}
-                        <li class="page-item">
-                            <a class="page-link text-body-secondary"
-                               href="?{% if is_verification_review %}unverified=1&amp;date_from={{ date_from|date:'Y-m-d' }}&amp;date_to={{ date_to|date:'Y-m-d' }}&amp;preset={{ period_preset }}&amp;report_handle={{ report_handle }}&amp;{% endif %}page={{ page_obj.next_page_number }}"
-                               aria-label="Следующая">
-                                <i class="bi bi-chevron-right" aria-hidden="true"></i>
-                            </a>
-                        </li>
-                    {% else %}
-                        <li class="page-item disabled">
-                            <span class="page-link text-body-tertiary"><i class="bi bi-chevron-right" aria-hidden="true"></i></span>
-                        </li>
-                    {% endif %}
+                    <li class="page-item {% if not page_obj.has_next %}disabled{% endif %}">
+                        <a class="page-link {% if page_obj.has_next %}text-body-secondary{% else %}text-body-tertiary{% endif %}"
+                           href="{% if page_obj.has_next %}?{% if is_verification_review %}unverified=1&amp;date_from={{ date_from|date:'Y-m-d' }}&amp;date_to={{ date_to|date:'Y-m-d' }}&amp;preset={{ period_preset }}&amp;report_handle={{ report_handle }}&amp;{% endif %}page={{ page_obj.next_page_number }}{% else %}#{% endif %}"
+                           aria-label="Следующая" {% if not page_obj.has_next %}tabindex="-1" aria-disabled="true"{% endif %}>
+                            <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                        </a>
+                    </li>
                 </ul>
             </nav>
         {% endif %}
 
         <hr class="my-4">
-        <div class="d-grid gap-3">
+        <div class="d-grid gap-3 mb-4">
             {% if can_proceed_report %}
-                {% if not transactions and perms.transactions.view_all_transactions %}
-                    <a href="{{ proceed_report_url }}" class="btn btn-success py-2 text-uppercase">
+                <a href="{{ proceed_report_url }}"
+                   class="btn {% if not transactions and perms.transactions.view_all_transactions %}btn-success{% else %}btn-warning{% endif %} py-2 text-uppercase">
+                    {% if not transactions and perms.transactions.view_all_transactions %}
                         Продолжить
-                    </a>
-                {% else %}
-                    <a href="{{ proceed_report_url }}" class="btn btn-warning py-2 text-uppercase">
+                    {% else %}
                         Продолжить без проверки
-                    </a>
-                {% endif %}
+                    {% endif %}
+                </a>
             {% endif %}
             <a href="{% if is_verification_review %}{{ report_return_url }}{% else %}{% url 'transactions:home' %}{% endif %}"
                class="btn btn-outline-secondary py-2 fw-light text-uppercase">
