@@ -11,15 +11,25 @@
         }
 
         h2 {
-            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 0.35em;
+            margin: 0 0 20px;
             border-bottom: 2px solid #ecf0f1;
             padding-bottom: 10px;
             color: #2c3e50;
+            line-height: 1.2;
+        }
+
+        .icon-cash {
+            width: 1em;
+            height: 1em;
+            flex-shrink: 0;
+            color: #15803d;
         }
 
         h5 {
-            margin-top: 10px;
-            margin-bottom: 5px;
+            margin: 10px 0 5px;
         }
 
         table {
@@ -27,6 +37,10 @@
             margin-bottom: 25px;
             border-collapse: collapse;
             box-shadow: 0 2px 3px rgba(0, 0, 0, 0.1);
+        }
+
+        .table-treby {
+            margin-bottom: 0;
         }
 
         td {
@@ -41,6 +55,10 @@
 
         tr:hover {
             background-color: #f5f6fa;
+        }
+
+        .currency {
+            font-weight: normal;
         }
 
         .name-cell {
@@ -92,33 +110,69 @@
             font-style: italic;
         }
 
+        .receipt-check-cell {
+            padding: 5px;
+            vertical-align: middle;
+        }
+
+        .receipt-columns {
+            display: grid;
+            grid-auto-flow: column;
+            grid-template-columns: repeat(2, 1fr);
+            grid-template-rows: repeat(4, auto);
+            column-gap: 12px;
+            row-gap: 2px;
+            width: 100%;
+        }
+
+        .receipt-row {
+            display: flex;
+            justify-content: flex-start;
+            align-items: center;
+            white-space: nowrap;
+            break-inside: avoid;
+        }
+
+        .receipt-row-empty {
+            display: flex;
+            justify-content: flex-start;
+            align-items: center;
+            white-space: nowrap;
+            break-inside: avoid;
+            color: #bdc3c7;
+            font-weight: normal;
+        }
+
+        .receipt-day {
+            width: 15%;
+            font-weight: normal;
+        }
+
+        .receipt-sep {
+            width: 10%;
+            font-weight: normal;
+        }
+
+        .receipt-sum {
+            display: inline-block;
+            width: 70%;
+            text-align: right;
+        }
         .report-footer {
             width: 100%;
             margin-top: 40px;
+            border-top: 1px dashed #bdc3c7;
+            padding-top: 10px;
             color: #7f8c8d;
             font-size: 12px;
         }
 
         .report-footer p {
             display: flex;
-            flex-wrap: nowrap;
+            justify-content: space-between;
             align-items: center;
+            margin: 0;
             white-space: nowrap;
-        }
-
-        .report-footer .footer-name {
-            white-space: nowrap;
-        }
-
-        .report-footer .footer-details {
-            margin-left: auto;
-            text-align: right;
-            white-space: nowrap;
-        }
-
-        .footer-line {
-            margin-bottom: 10px;
-            border-top: 1px dashed #bdc3c7;
         }
 
         .report-actions {
@@ -128,12 +182,12 @@
             margin-top: 30px;
         }
 
-        .btn-save,
-        .btn-back {
+        .btn {
+            display: inline-block;
             border: none;
             border-radius: 4px;
             padding: 10px 20px;
-            color: white;
+            color: #fff;
             font-size: 14px;
             font-weight: bold;
             text-decoration: none;
@@ -141,21 +195,11 @@
             transition: opacity 0.15s ease-in-out;
         }
 
-        .btn-save {
-            background-color: var(--bs-success, #198754);
-        }
+        .btn-save { background-color: var(--bs-success, #198754); }
+        .btn-back { background-color: var(--bs-secondary, #6c757d); }
 
-        .btn-back {
-            background-color: var(--bs-secondary, #6c757d);
-        }
-
-        .btn-save:hover,
-        .btn-back:hover {
-            opacity: 0.85;
-        }
-
-        .btn-save:focus-visible,
-        .btn-back:focus-visible {
+        .btn:hover { opacity: 0.85; }
+        .btn:focus-visible {
             outline: 3px solid #2c3e50;
             outline-offset: 3px;
         }
@@ -193,7 +237,7 @@
 
             h2 {
                 flex: none;
-                margin: 0 0 6mm;
+                margin-bottom: 6mm;
                 font-size: 16pt;
             }
 
@@ -203,6 +247,10 @@
                 min-height: 0;
                 margin: 0 0 6mm;
                 box-shadow: none;
+            }
+
+            .table-treby {
+                margin-bottom: 0;
             }
 
             tbody {
@@ -217,12 +265,22 @@
                 padding: 4mm;
             }
 
+            .receipt-check-cell {
+                padding: 5px;
+            }
+
             .report-footer {
                 position: static;
                 flex: none;
                 width: 100%;
                 margin: 0;
                 padding: 0;
+                border-top: none;
+            }
+
+            .footer-line {
+                margin-bottom: 10px;
+                border-top: 1px dashed #bdc3c7;
             }
 
             .report-actions,
@@ -233,214 +291,223 @@
     </style>
 </head>
 <body>
-
     <main class="report-page">
-    <h2>
-        {{ report_type_name }} за
-        {% if date_from == date_to %}
-            <strong>{{ date_from|date:"d.m.Y" }}</strong>
-        {% else %}
-            период с <strong>{{ date_from|date:"d.m.Y" }} по {{ date_to|date:"d.m.Y" }}</strong>
-        {% endif %}
-    </h2>
-    <h5>Таинства / Записки / Требы:</h5>
-    <table style='margin-bottom: 0;'>
-        <tbody>
-            {% for row in treby_data %}
-                {% cycle 'left' 'right' as position silent %}
-                
-                {% if position == 'left' %}
-                    <tr>
-                {% endif %}
-                        <td class="name-cell">{{ row.name }}</td>
-                        <td class="quantity-cell">{{ row.total_quantity|default:"" }}</td>
-                {% if position == 'right' %}
-                    </tr>
-                {% endif %}
-                
-                {% if forloop.last and position == 'left' %}
-                        <td class="name-cell empty-cell"></td>
-                        <td class="quantity-cell empty-cell"></td>
-                    </tr>
-                {% endif %}
-            {% endfor %}            
-        </tbody>
-    </table>
-    <h5>Финансовые итоги:</h5>
-    <table>
-        <tbody>
-            <tr>
-                <td class="name-cell-center">Реализация товара</td>
-                <td class="cash-cell">
-                    {% if product_total is not None %}
-                        {{ product_total|floatformat:"2g" }}<span style="font-weight: normal;"> &#8381;</span>
-                    {% endif %}
-                </td>
-                <td class="name-cell-center">Реализация свечей</td>
-                <td class="cash-cell">
-                    {% if candle_total is not None %}
-                        {{ candle_total|floatformat:"2g" }}<span style="font-weight: normal;"> &#8381;</span>
-                    {% endif %}
-                </td>
-            </tr>
-            <tr>
-                <td class="name-cell-tall">Прочие требы:</td>
-                <td class="cash-cell-tall" colspan="3">
-                    {% if donate_total is not None %}
-                        Пожертвование {{ donate_total|floatformat:"2g" }}<span style="font-weight: normal;"> &#8381;</span>
-                        {% if donate_total and other_treby_data is not None and other_treby_data %}
-                            <br>
-                        {% endif%}
-                    {% endif %}
-                    {% if other_treby_data is not None %}
-                        {% for row in other_treby_data %}
-                            {{ row.item__name }} {{ row.total_cost|floatformat:"2g" }}<span style="font-weight: normal;"> &#8381;</span>{% if not forloop.last %}; {% endif %}
-                        {% endfor %}
-                    {% endif %}
-                </td>
-            </tr>
-            <tr>
-                <td class="name-cell-center">Дано в долг</td>
-                <td class="cash-cell">
-                    {% if debt_lend_total is not None %}
-                        {{ debt_lend_total|floatformat:"2g" }}<span style="font-weight: normal;"> &#8381;</span>
-                    {% endif %}
-                </td>
-                <td class="name-cell-center">Возврат долга</td>
-                <td class="cash-cell">
-                    {% if debt_repay_total is not None %}
-                        {{ debt_repay_total|floatformat:"2g" }}<span style="font-weight: normal;"> &#8381;</span>
-                    {% endif %}
-                </td>
-            </tr>
-            <tr>
-                <td class="name-cell-medium">Банк</td>
-                <td class="cash-cell">
-                    {% if bank_terminal_total is not None %}
-                        {{ bank_terminal_total|floatformat:"2g" }}<span style="font-weight: normal;"> &#8381;</span>
-                        {% if bank_terminal_sales %}
-                           - {{ donate_total|floatformat:"2g" }}<span style="font-weight: normal;"> &#8381;</span><br><br>= {{ bank_terminal_sales|floatformat:"2g" }}<span style="font-weight: normal;"> &#8381;</span>
-                        {% endif %}
-                    {% endif %}
-                </td>
-                <td class="name-cell-medium">Чековая проверка</td>
-                <td class="cash-cell-tall" style="padding: 5px; margin: 0; vertical-align: center;">
-                    {% if bank_terminal_data is not None %}
-                        <div style="column-count: 2; column-gap: 2px; width: 100%;">
-                            {% for row in bank_terminal_data %}
-                                {% if row %}
-                                <div style="display: flex; justify-content: flex-start; align-items: center; white-space: nowrap; font-size: inherit; color: inherit; break-inside: avoid;">
-                                    <span style="font-weight: normal; width: 15%;">{{ row.day_of_month|stringformat:"02d" }}</span>
-                                    <span style="font-weight: normal; width: 10%;">-</span>
-                                    <span style="display: inline-block; width: 70%; text-align: right;">{{ row.price|floatformat:"2g" }} &#8381;</span>
-                                </div>
-                                {% else %}
-                                    <div style="text-align: center; white-space: nowrap; font-size: inherit; color: inherit; break-inside: avoid;">
-                                        <span style="font-weight: normal;">. . . . . . . . .</span>
-                                    </div>
-                                {% endif %}
-                            {% endfor %}
-                        </div>
-                        {% endif %}
-                </td>
-            </tr>
-            <tr>
-                <td class="name-cell-center">Содержание причта</td>
-                <td class="cash-cell" colspan="3">
-                    {% if staff_total is not None %}
-                        {% for row in staff_data %}
-                            {{ row.total_cost|floatformat:"2g" }} {% if not forloop.last %} + {% endif %}
-                        {% endfor %}
-                        = {{ staff_total|floatformat:"2g" }}<span style="font-weight: normal;"> &#8381;</span>
-                    {% endif %}
-                </td>
-            </tr>
-            <tr>
-                <td class="name-cell-tall">Прочие расходы:</td>
-                <td class="cash-cell-tall" colspan="3">
-                    {% if other_expense_data is not None %}
-                        {% for row in other_expense_data %}
-                            {{ row.item__name }} {{ row.total_cost|floatformat:"2g" }}<span style="font-weight: normal;"> &#8381;</span>{% if not forloop.last %}; {% endif %}
-                        {% endfor %}
-                    {% endif %}
-                </td>
-            </tr>
-            <tr>
-                <td class="name-cell-right">Касса (остаток):</td>
-                <td class="cash-cell">
-                    {% if cash_register_last is not None %}
-                        {{ cash_register_last.price|floatformat:"2g" }}<span style="font-weight: normal;"> &#8381;</span>
-                    {% endif %}
-                </td>
-                <td class="name-cell-right">Сейф (размен):</td>
-                <td class="cash-cell">
-                    {% if cash_deposit_last is not None %}
-                        {{ cash_deposit_last.price|floatformat:"2g"}}<span style="font-weight: normal;"> &#8381;</span>
-                    {% endif %}
-                </td>
-            </tr>
-        </tbody>
-    </table>
-
-    <!-- Системный футер бланка -->
-    <footer class="report-footer">
-        <div class="footer-line"></div>
-        <p>
-            <span class="footer-name">
-                Документ создан:&nbsp;<strong>{{ current_time|date:"d.m.Y в H:i" }}</strong>
-                {% if current_user.is_authenticated %}
-                    &nbsp;| Пользователь:&nbsp;<strong>{{ current_user.get_full_name|default:current_user.username }}</strong>
+        <h2>
+            <svg class="icon-cash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="18" height="10" x="2" y="5" rx="2"/>
+                <circle cx="11" cy="10" r="2"/>
+                <path d="M5 10h.01M17 10h.01"/>
+                <path d="M5 18h15a2 2 0 0 0 2-2V8"/>
+            </svg>
+            <span>
+                {{ report_type_name }} за
+                {% if date_from == date_to %}
+                    <strong>{{ date_from|date:"d.m.Y" }}</strong>
                 {% else %}
-                    &nbsp;| Пользователь:&nbsp;<strong>Система (Анонимно)</strong>
+                    период с <strong>{{ date_from|date:"d.m.Y" }} по {{ date_to|date:"d.m.Y" }}</strong>
                 {% endif %}
             </span>
-            <span class="footer-details">&#10015; Православный Храм св. блж. Ксении Петербургской г.Новокузнецк &#10015;</span>
-        </p>
-    </footer>
+        </h2>
+
+        <h5>Таинства / Записки / Требы:</h5>
+        <table class="table-treby">
+            <tbody>
+                {% for row in treby_data %}
+                    {% cycle 'left' 'right' as position silent %}
+
+                    {% if position == 'left' %}
+                        <tr>
+                    {% endif %}
+                            <td class="name-cell">{{ row.name }}</td>
+                            <td class="quantity-cell">{{ row.total_quantity|default:"" }}</td>
+                    {% if position == 'right' %}
+                        </tr>
+                    {% endif %}
+
+                    {% if forloop.last and position == 'left' %}
+                            <td class="name-cell empty-cell"></td>
+                            <td class="quantity-cell empty-cell"></td>
+                        </tr>
+                    {% endif %}
+                {% endfor %}
+            </tbody>
+        </table>
+
+        <h5>Финансовые итоги:</h5>
+        <table>
+            <tbody>
+                <tr>
+                    <td class="name-cell-center">Реализация товара</td>
+                    <td class="cash-cell">
+                        {% if product_total is not None %}
+                            {{ product_total|floatformat:"2g" }}<span class="currency"> ₽</span>
+                        {% endif %}
+                    </td>
+                    <td class="name-cell-center">Реализация свечей</td>
+                    <td class="cash-cell">
+                        {% if candle_total is not None %}
+                            {{ candle_total|floatformat:"2g" }}<span class="currency"> ₽</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <td class="name-cell-tall">Прочие требы:</td>
+                    <td class="cash-cell-tall" colspan="3">
+                        {% if donate_total is not None %}
+                            Пожертвование {{ donate_total|floatformat:"2g" }}<span class="currency"> ₽</span>
+                            {% if donate_total and other_treby_data %}
+                                <br>
+                            {% endif %}
+                        {% endif %}
+                        {% if other_treby_data is not None %}
+                            {% for row in other_treby_data %}
+                                {{ row.item__name }} {{ row.total_cost|floatformat:"2g" }}<span class="currency"> ₽</span>{% if not forloop.last %}; {% endif %}
+                            {% endfor %}
+                        {% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <td class="name-cell-center">Дано в долг</td>
+                    <td class="cash-cell">
+                        {% if debt_lend_total is not None %}
+                            {{ debt_lend_total|floatformat:"2g" }}<span class="currency"> ₽</span>
+                        {% endif %}
+                    </td>
+                    <td class="name-cell-center">Возврат долга</td>
+                    <td class="cash-cell">
+                        {% if debt_repay_total is not None %}
+                            {{ debt_repay_total|floatformat:"2g" }}<span class="currency"> ₽</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <td class="name-cell-medium">Банк</td>
+                    <td class="cash-cell">
+                        {% if bank_terminal_total is not None %}
+                            {{ bank_terminal_total|floatformat:"2g" }}<span class="currency"> ₽</span>
+                            {% if bank_terminal_sales %}
+                               - {{ donate_total|floatformat:"2g" }}<span class="currency"> ₽</span><br><br>= {{ bank_terminal_sales|floatformat:"2g" }}<span class="currency"> ₽</span>
+                            {% endif %}
+                        {% endif %}
+                    </td>
+                    <td class="name-cell-medium">Чековая проверка</td>
+                    <td class="cash-cell-tall receipt-check-cell">
+                        {% if bank_terminal_data is not None %}
+                            <div class="receipt-columns">
+                                {% for row in bank_terminal_data %}
+                                    {% if row %}
+                                        <div class="receipt-row">
+                                            <span class="receipt-day">{{ row.day_of_month|stringformat:"02d" }}</span>
+                                            <span class="receipt-sep">-</span>
+                                            <span class="receipt-sum">{{ row.price|floatformat:"2g" }} ₽</span>
+                                        </div>
+                                    {% else %}
+                                        <div class="receipt-row-empty">
+                                            <span class="receipt-day">••</span>
+                                            <span class="receipt-sep">-</span>
+                                            <span class="receipt-sum">• • • ₽</span>
+                                        </div>
+                                    {% endif %}
+                                {% endfor %}
+                            </div>
+                        {% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <td class="name-cell-center">Содержание причта</td>
+                    <td class="cash-cell" colspan="3">
+                        {% if staff_total is not None %}
+                            {% for row in staff_data %}
+                                {{ row.total_cost|floatformat:"2g" }}{% if not forloop.last %} + {% endif %}
+                            {% endfor %}
+                            = {{ staff_total|floatformat:"2g" }}<span class="currency"> ₽</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <td class="name-cell-tall">Прочие расходы:</td>
+                    <td class="cash-cell-tall" colspan="3">
+                        {% if other_expense_data is not None %}
+                            {% for row in other_expense_data %}
+                                {{ row.item__name }} {{ row.total_cost|floatformat:"2g" }}<span class="currency"> ₽</span>{% if not forloop.last %}; {% endif %}
+                            {% endfor %}
+                        {% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <td class="name-cell-right">Касса (остаток):</td>
+                    <td class="cash-cell">
+                        {% if cash_register_last is not None %}
+                            {{ cash_register_last.price|floatformat:"2g" }}<span class="currency"> ₽</span>
+                        {% endif %}
+                    </td>
+                    <td class="name-cell-right">Сейф (размен):</td>
+                    <td class="cash-cell">
+                        {% if cash_deposit_last is not None %}
+                            {{ cash_deposit_last.price|floatformat:"2g" }}<span class="currency"> ₽</span>
+                        {% endif %}
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+
+        <footer class="report-footer">
+            <div class="footer-line"></div>
+            <p>
+                <span>
+                    Документ создан:&nbsp;<strong>{{ current_time|date:"d.m.Y в H:i" }}</strong>
+                    &nbsp;| Пользователь:&nbsp;<strong>
+                        {% if current_user.is_authenticated %}
+                            {{ current_user.get_full_name|default:current_user.username }}
+                        {% else %}
+                            Система (Анонимно)
+                        {% endif %}
+                    </strong>
+                </span>
+                <span>✟ Православный Храм св. блж. Ксении Петербургской г.Новокузнецк ✟</span>
+            </p>
+        </footer>
     </main>
 
-    <!-- Блок действий перенесен НАПРАВЛЯЮЩУЮ НИЖЕ ФУТЕРА -->
     {% if not is_saving %}
-    <div class="report-actions">
-        <a href="{{ date_range_return_url }}" class="btn-back">⬅ Вернуться</a>
+        <div class="report-actions">
+            <a href="{{ date_range_return_url }}" class="btn btn-back">⬅ Вернуться</a>
 
-        <!-- Форма сохранения -->
-        <form method="post" style="margin: 0;" id="save-date-form"> 
-            {% csrf_token %} 
-            <input type="hidden" name="date_from" value="{{ date_from|date:'Y-m-d' }}"> 
-            <input type="hidden" name="date_to" value="{{ date_to|date:'Y-m-d' }}"> 
-            <button type="submit" class="btn-save">Сохранить</button> 
-        </form>
-        <a
-            class="btn-save"
-            href="{% url pdf_url_name %}?date_from={{ date_from|date:'Y-m-d' }}&amp;date_to={{ date_to|date:'Y-m-d' }}"
-            target="_blank"
-            rel="noopener"
-        >Открыть PDF</a>
-        {% if messages %}
-            {% for message in messages %}
-                <div class="alert-success">{{ message }}</div>
-            {% endfor %}
-        {% endif %}
-    </div>
+            <form method="post" style="margin: 0;" id="save-date-form">
+                {% csrf_token %}
+                <input type="hidden" name="date_from" value="{{ date_from|date:'Y-m-d' }}">
+                <input type="hidden" name="date_to" value="{{ date_to|date:'Y-m-d' }}">
+                <button type="submit" class="btn btn-save">Сохранить</button>
+            </form>
+
+            <a
+                class="btn btn-save"
+                href="{% url pdf_url_name %}?date_from={{ date_from|date:'Y-m-d' }}&amp;date_to={{ date_to|date:'Y-m-d' }}"
+                target="_blank"
+                rel="noopener"
+            >Открыть PDF</a>
+
+            {% if messages %}
+                {% for message in messages %}
+                    <div class="alert-success">{{ message }}</div>
+                {% endfor %}
+            {% endif %}
+        </div>
     {% endif %}
 
-</body>
-<script>
-    document.getElementById('save-date-form').addEventListener('submit', function(event) {
-        // Получаем значение переменной из контекста Django
-        // Фильтр |default:0 застрахует от пустых значений, если переменной нет в контексте
-        const notVerifiedStatus = parseInt("{{ not_verified_status|default:0 }}", 10);
-        
-        // Если статус больше 0, показываем окно подтверждения
-        if (notVerifiedStatus > 0) {
-            const userConfirmed = confirm("Внимание! Обнаружены неподтвержденные транзакции. Вы уверены, что хотите продолжить сохранение?");
-            
-            // Если пользователь нажал "Отмена" (Cancel), отменяем отправку формы
-            if (!userConfirmed) {
-                event.preventDefault();
-            }
+    <script>
+        const saveForm = document.getElementById('save-date-form');
+        if (saveForm) {
+            saveForm.addEventListener('submit', function(event) {
+                const notVerifiedStatus = parseInt("{{ not_verified_status|default:0 }}", 10);
+                if (notVerifiedStatus > 0) {
+                    const userConfirmed = confirm("Внимание! Обнаружены неподтвержденные транзакции. Вы уверены, что хотите продолжить сохранение?");
+                    if (!userConfirmed) {
+                        event.preventDefault();
+                    }
+                }
+            });
         }
-    });
-</script>
+    </script>
+</body>
 </html>

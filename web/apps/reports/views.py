@@ -346,8 +346,8 @@ class CashReportView(BaseReportView):
 
         if bank_terminal_data_query.count() > 8:
             first = list(bank_terminal_data_query[:3])
-            last = list(bank_terminal_data_query.reverse()[:4])[::-1]
-            bank_terminal_data = first + [None] + last
+            last = list(bank_terminal_data_query.reverse()[:3])[::-1]
+            bank_terminal_data = first + [None] +[None] + last
         else:
             bank_terminal_data = list(bank_terminal_data_query)
 
