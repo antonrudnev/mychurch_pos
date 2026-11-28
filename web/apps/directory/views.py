@@ -53,16 +53,19 @@ class ItemTypeListView(PermissionRequiredMixin, ListView):
     raise_exception = True
 
     def get_queryset(self):
-        nonzero_price_items = Item.objects.filter(
-            item_type_id=OuterRef('pk'),
-            price__isnull=False,
-        ).exclude(price=0)
+        all_items = Item.objects.filter(item_type_id=OuterRef('pk'))
+        nonzero_price_items = all_items.filter(price__isnull=False).exclude(price=0)
+
         return (
             ItemType.objects
-            .annotate(has_nonzero_price_items=Exists(nonzero_price_items))
+            .annotate(
+                has_items=Exists(all_items),
+                has_nonzero_price_items=Exists(nonzero_price_items),
+            )
             .filter(Q(is_product_group=True) | Q(has_nonzero_price_items=True))
-            .order_by('order_number', 'name')
+            .order_by('is_product_group', 'order_number', 'name')
         )
+
 
 
 class ItemTypeDetailView(PermissionRequiredMixin, ListView):

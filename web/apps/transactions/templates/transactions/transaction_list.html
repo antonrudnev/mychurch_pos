@@ -33,7 +33,7 @@
                                     <i class="bi bi-check-circle-fill text-success small" title="Подтверждена" aria-label="Подтверждена"></i>
                                 {% endif %}
                                 {% if transaction.incoming_source %}
-                                    <span class="badge rounded-pill bg-info-subtle text-info-emphasis fw-normal ms-1"
+                                    <span class="d-none d-md-inline-block badge rounded-pill bg-info-subtle text-info-emphasis fw-normal ms-1"
                                         title="Создано на основе документа: {{ transaction.incoming_source.document.original_name }} (строка №{{ transaction.incoming_source.row_number }})">
                                         <i class="bi bi-camera me-1"></i>Фотоскан
                                     </span>
@@ -50,11 +50,19 @@
                                     {{ transaction.quantity }} × {{ transaction.price }} ₽ = {{ transaction.total_cost }} ₽
                                 {% endif %}
                             </div>
-                            {% if perms.transactions.view_all_transactions or perms.transactions.verify_transaction %}
-                                <div class="{% if transaction.cashier == user %}text-body-secondary{% else %}text-primary{% endif %} small">
-                                    {{ transaction.cashier.get_full_name|default:transaction.cashier.username }}
-                                </div>
-                            {% endif %}
+                            <div class="d-flex justify-content-end">
+                                {% if perms.transactions.view_all_transactions or perms.transactions.verify_transaction %}
+                                    <div class="{% if transaction.cashier == user %}text-body-secondary{% else %}text-primary{% endif %} small">
+                                        {{ transaction.cashier.get_full_name|default:transaction.cashier.username }}
+                                    </div>
+                                {% endif %}
+                                {% if transaction.incoming_source %}
+                                    <span class="d-md-none ms-auto badge rounded-pill bg-info-subtle text-info-emphasis fw-normal ms-1"
+                                        title="Создано на основе документа: {{ transaction.incoming_source.document.original_name }} (строка №{{ transaction.incoming_source.row_number }})">
+                                        <i class="bi bi-camera me-1"></i>Фотоскан
+                                    </span>
+                                {% endif %}
+                            </div>
                         </div>
                     </div>
                 </a>

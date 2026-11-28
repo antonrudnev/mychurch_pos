@@ -3,67 +3,65 @@
 {% block title %}Тип транзакции — Церковная лавка{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-column align-items-center justify-content-start justify-content-md-center px-3 text-center" style="min-height: calc(100vh - 140px);">
+<div class="d-flex flex-column align-items-center justify-content-md-center px-3 text-center" style="min-height: calc(100vh - 140px);">
     <div class="w-100" style="max-width: 800px;">
-        <h1 class="fw-normal h3 mb-4 text-body d-none d-md-block">{% if not is_product_group_page %}Выберите тип транзакции{% else %}Выберите категорию товара{% endif %}</h1>
-        <div class="border-top border-subtle my-4 d-none d-md-block"></div>
+        <h1 class="fw-normal h3 mb-0 text-body d-none d-md-block">
+            {% if not is_product_group_page %}Выберите тип транзакции{% else %}Выберите категорию товара{% endif %}
+        </h1>
+        <hr class="my-4 d-none d-md-block">
 
-        <div class="row row-cols-1 row-cols-sm-2 g-3 my-4">
-            {% if not is_product_group_page %}
-                <div class="col position-relative">
-                    <div class="btn-group hstack gap-1 w-100 h-100 shadow-sm" role="group" aria-label="Действия с товарами">
-                        <a href="{% url 'transactions:product_search' %}" class="btn btn-success w-20 h-100 py-3 d-flex align-items-center justify-content-center " aria-label="Найти товар" title="Найти товар">
-                            <i class="bi bi-search" aria-hidden="true"></i>
-                        </a>
-                        <a href="{% url 'transactions:product_group_select' %}" class="btn btn-success w-75 h-100 py-3 d-flex align-items-center justify-content-center fs-5" aria-label="Товары">
+        {% with base_btn="btn w-100 h-100 py-3 d-flex align-items-center justify-content-center fs-5" %}
+            <div class="row row-cols-1 row-cols-sm-2 g-3 my-4 my-md-0">
+                {% if not is_product_group_page %}
+                    <div class="col position-relative">
+                        <div class="btn-group gap-1 w-100 h-100 shadow-sm" role="group" aria-label="Действия с товарами">
+                            <a href="{% url 'transactions:product_search' %}"
+                            class="btn btn-success h-100 py-3 px-4 d-flex align-items-center justify-content-center flex-grow-0"
+                            aria-label="Найти товар" title="Найти товар">
+                                <i class="bi bi-search" aria-hidden="true"></i>
+                            </a>
+                            <a href="{% url 'transactions:product_group_select' %}"
+                            class="btn btn-success h-100 py-3 flex-grow-1"
+                            aria-label="Товары"></a>
+                        </div>
+                        <span class="position-absolute top-50 start-50 translate-middle pe-none z-2 fs-5 text-white" aria-hidden="true">Товары</span>
+                    </div>
+                {% endif %}
+                {% for item_type in item_types %}
+                    <div class="col">
+                        {% if item_type.is_open_list or item_type.has_items %}
+                            <a href="{% if item_type.is_open_list %}{% url 'transactions:new_open_list_item' item_type.id %}{% else %}{% url 'transactions:transaction_create' item_type.id %}{% endif %}"
+                               class="{{ base_btn }} shadow-sm {% if item_type.handle == 'candle' %}btn-warning{% elif item_type.handle == 'money' %}btn-info{% else %}btn-primary{% endif %}">
+                                {{ item_type.name }}
+                            </a>
+                        {% else %}
+                            <button type="button" class="{{ base_btn }} btn-outline-secondary" disabled>
+                                {{ item_type.name }}
+                            </button>
+                        {% endif %}
+                    </div>
+                {% empty %}
+                    <p class="col-12 text-secondary fs-5 fst-italic my-4">
+                        В системе пока не настроено ни одного типа номенклатуры.
+                    </p>
+                {% endfor %}
+
+                {% if is_product_group_page and perms.directory.add_item %}
+                    <div class="col">
+                        <a href="{% url 'transactions:new_product_transaction' %}" class="{{ base_btn }} btn-success shadow-sm">
+                            Новый товар
                         </a>
                     </div>
-                    <span class="position-absolute top-50 start-50 translate-middle pe-none z-2 fs-5 text-white" aria-hidden="true">Товары</span>
-                </div>
-            {% endif %}
-            {% for item_type in item_types %}
-                <div class="col">
-                    {% if item_type.is_open_list or item_type.has_items %}
-                        <a href="{% if item_type.is_open_list %}{% url 'transactions:new_open_list_item' item_type.id %}{% else %}{% url 'transactions:transaction_create' item_type.id %}{% endif %}"
-                        class="btn {% if item_type.handle == 'candle' %}btn-warning{% elif item_type.handle == 'money' %}btn-info{% else %}btn-primary{% endif %} w-100 h-100 py-3 shadow-sm d-flex align-items-center justify-content-center fs-5">
-                            {{ item_type.name }}
-                        </a>
-                    {% else %}
-                        <!-- Серая неактивная кнопка-заглушка -->
-                        <button class="btn btn-outline-secondary w-100 h-100 py-3 d-flex align-items-center justify-content-center fs-5" disabled>
-                            {{ item_type.name }}
-                        </button>
-                    {% endif %}
-                </div>
-            {% empty %}
-                <p class="col-12 text-secondary fs-5 fst-italic my-4">
-                    В системе пока не настроено ни одного типа номенклатуры.
-                </p>
-            {% endfor %}
-            {% if is_product_group_page and perms.directory.add_item %}
-                <div class="col">
-                    <a href="{% url 'transactions:new_product_transaction' %}" class="btn btn-success w-100 h-100 py-3 shadow-sm d-flex align-items-center justify-content-center fs-5">
-                        Новый товар
-                    </a>
-                </div>
-            {% endif %}
-        </div>
-
-        <div class="border-top border-subtle my-4"></div>
-
-        {% if not is_product_group_page %}
-            <div class="w-100 mt-4">
-                <a href="{% url 'transactions:home' %}" class="btn btn-outline-secondary w-100 py-2 fw-light text-uppercase">
-                    <i class="bi bi-arrow-left me-1"></i> Вернуться
-                </a>
+                {% endif %}
             </div>
-        {% else %}
-            <div class="w-100 mt-4">
-                <a href="{% url 'transactions:item_type_select' %}" class="btn btn-outline-secondary w-100 py-2 fw-light text-uppercase">
-                    <i class="bi bi-arrow-left me-1"></i> Вернуться
-                </a>
-            </div>
-        {% endif %}
+        {% endwith %}
+
+        <hr class="my-4">
+
+        <a href="{% if not is_product_group_page %}{% url 'transactions:home' %}{% else %}{% url 'transactions:item_type_select' %}{% endif %}"
+           class="btn btn-outline-secondary w-100 py-2 fw-light text-uppercase">
+            <i class="bi bi-arrow-left me-1" aria-hidden="true"></i> Вернуться
+        </a>
     </div>
 </div>
 {% endblock %}
