@@ -6,6 +6,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMix
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction as db_transaction
 from django.db.models import Exists, F, Max, OuterRef, Prefetch, Q
+from django.db.models.functions import TruncDate
 from django.http import HttpResponseBadRequest, HttpResponseNotFound
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -1001,8 +1002,6 @@ class NewOpenListItemView(PermissionRequiredMixin, TemplateView):
             recent_item_names.append(item.name)
             if item.price is not None:
                 item_prices[normalized_name] = str(item.price)
-            if len(recent_item_names) == 30:
-                break
 
         return render(
             request,
@@ -1062,6 +1061,9 @@ class NewProductTransactionView(PermissionRequiredMixin, TemplateView):
                     price=form.cleaned_data['price'],
                     is_active=form.cleaned_data['keep_active'],
                 )
+            elif not item.is_active and form.cleaned_data['keep_active']:
+                item.is_active = True
+                item.save(update_fields=['is_active'])
 
             Transaction.objects.create(
                 item=item,
@@ -1075,10 +1077,37 @@ class NewProductTransactionView(PermissionRequiredMixin, TemplateView):
         return redirect('transactions:product_group_select')
 
     def render_form(self, request, form, status=200):
+        products = (
+            Item.objects
+            .filter(item_type__is_product_group=True, is_active=True)
+            .annotate(
+                last_used=Max(
+                    TruncDate('transactions__created_at'),
+                    filter=Q(transactions__is_deleted=False),
+                )
+            )
+            .order_by(F('last_used').desc(nulls_last=True), 'name')
+        )
+        product_names = []
+        product_prices = {}
+        seen_names = set()
+        for item in products.iterator():
+            normalized_name = item.name.casefold()
+            if normalized_name in seen_names:
+                continue
+            seen_names.add(normalized_name)
+            product_names.append(item.name)
+            if item.price is not None and item.price > 0:
+                product_prices[normalized_name] = str(item.price)
+
         return render(
             request,
             self.template_name,
-            {'form': form},
+            {
+                'form': form,
+                'product_names': product_names,
+                'product_prices': product_prices,
+            },
             status=status,
         )
 

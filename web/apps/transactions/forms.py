@@ -14,7 +14,11 @@ class NewProductTransactionForm(forms.Form):
     name = forms.CharField(
         label='Название товара',
         max_length=255,
-        widget=forms.TextInput(attrs={'class': 'form-control'}),
+        widget=forms.TextInput(attrs={
+            'class': 'form-control',
+            'list': 'recent-product-names',
+            'autocomplete': 'off',
+        }),
     )
     price = forms.DecimalField(
         label='Цена за единицу',

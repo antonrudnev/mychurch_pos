@@ -25,11 +25,7 @@
                     {% endfor %}
                 </div>
             {% endfor %}
-            <datalist id="recent-item-names">
-                {% for name in recent_item_names %}
-                    <option value="{{ name }}">
-                {% endfor %}
-            </datalist>
+            <datalist id="recent-item-names"></datalist>
             {% for error in form.non_field_errors %}
                 <div class="alert alert-danger">{{ error }}</div>
             {% endfor %}
@@ -49,19 +45,50 @@
     </div>
 </div>
 {{ item_prices|json_script:"active-item-prices" }}
+{{ recent_item_names|json_script:"active-item-names" }}
 <script>
     const nameInput = document.getElementById('id_name');
     const priceInput = document.getElementById('id_price');
+    const datalist = document.getElementById('recent-item-names');
     const itemPrices = JSON.parse(document.getElementById('active-item-prices').textContent);
+    const itemNames = JSON.parse(document.getElementById('active-item-names').textContent);
 
-    function updatePriceFromItemName() {
-        const normalizedName = nameInput.value.trim().toLowerCase();
-        if (Object.prototype.hasOwnProperty.call(itemPrices, normalizedName)) {
-            priceInput.value = itemPrices[normalizedName];
+    function updateSuggestions() {
+        const query = nameInput.value.trim().toLowerCase();
+        if (query.length === 0) {
+            if (itemNames.length > 0 && itemNames.length <= 5) {
+                datalist.replaceChildren(...itemNames.map((name) => {
+                    const option = document.createElement('option');
+                    option.value = name;
+                    return option;
+                }));
+            } else {
+                datalist.replaceChildren();
+            }
+        } else {
+            const matches = itemNames.filter((name) => name.toLowerCase().includes(query));
+            const isSingleExactMatch = matches.length === 1
+                && matches[0].trim().toLowerCase() === query;
+
+            if (matches.length > 0 && matches.length <= 5 && !isSingleExactMatch) {
+                datalist.replaceChildren(...matches.map((name) => {
+                    const option = document.createElement('option');
+                    option.value = name;
+                    return option;
+                }));
+            } else {
+                datalist.replaceChildren();
+            }
+        }
+
+        if (Object.prototype.hasOwnProperty.call(itemPrices, query)) {
+            priceInput.value = itemPrices[query];
         }
     }
 
-    nameInput.addEventListener('input', updatePriceFromItemName);
-    nameInput.addEventListener('change', updatePriceFromItemName);
+    nameInput.addEventListener('focus', updateSuggestions);
+    nameInput.addEventListener('input', updateSuggestions);
+    nameInput.addEventListener('change', updateSuggestions);
+    updateSuggestions();
 </script>
 {% endblock %}

@@ -23,6 +23,7 @@
                     {% endfor %}
                 </div>
             {% endfor %}
+            <datalist id="recent-product-names"></datalist>
             {% for error in form.non_field_errors %}
                 <div class="alert alert-danger">{{ error }}</div>
             {% endfor %}
@@ -35,4 +36,51 @@
         </a>
     </div>
 </div>
+{{ product_prices|json_script:"product-prices-data" }}
+{{ product_names|json_script:"product-names-data" }}
+<script>
+    const nameInput = document.getElementById('id_name');
+    const priceInput = document.getElementById('id_price');
+    const datalist = document.getElementById('recent-product-names');
+    const productPrices = JSON.parse(document.getElementById('product-prices-data').textContent);
+    const productNames = JSON.parse(document.getElementById('product-names-data').textContent);
+    const showOnEmptyIfLessThanFive = false;
+
+    function updateSuggestionsAndPrice() {
+        const query = nameInput.value.trim().toLowerCase();
+        if (query.length === 0) {
+            if (showOnEmptyIfLessThanFive && productNames.length > 0 && productNames.length < 5) {
+                datalist.replaceChildren(...productNames.map((name) => {
+                    const option = document.createElement('option');
+                    option.value = name;
+                    return option;
+                }));
+            } else {
+                datalist.replaceChildren();
+            }
+        } else {
+            const matches = productNames.filter((name) => name.toLowerCase().includes(query));
+            const isSingleExactMatch = matches.length === 1
+                && matches[0].trim().toLowerCase() === query;
+
+            if (matches.length > 0 && matches.length <= 5 && !isSingleExactMatch) {
+                datalist.replaceChildren(...matches.map((name) => {
+                    const option = document.createElement('option');
+                    option.value = name;
+                    return option;
+                }));
+            } else {
+                datalist.replaceChildren();
+            }
+        }
+
+        if (Object.prototype.hasOwnProperty.call(productPrices, query)) {
+            priceInput.value = productPrices[query];
+        }
+    }
+
+    nameInput.addEventListener('input', updateSuggestionsAndPrice);
+    nameInput.addEventListener('change', updateSuggestionsAndPrice);
+    updateSuggestionsAndPrice();
+</script>
 {% endblock %}

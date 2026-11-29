@@ -1169,7 +1169,7 @@ class TransactionViewsTests(TestCase):
         self.assertEqual(transaction.item, self.item)
         self.assertEqual(transaction.price, Decimal('15.00'))
 
-    def test_open_list_suggestions_are_30_latest_unique_names_for_same_type(self):
+    def test_open_list_suggestions_include_all_active_unique_names_for_same_type(self):
         self.item_type.is_open_list = True
         self.item_type.save(update_fields=['is_open_list'])
         base_time = timezone.now() - timedelta(days=1)
@@ -1233,20 +1233,21 @@ class TransactionViewsTests(TestCase):
         )
 
         suggestions = list(response.context['recent_item_names'])
-        self.assertEqual(len(suggestions), 30)
+        self.assertEqual(len(suggestions), 33)
         self.assertEqual(suggestions[0], 'Позиция 31')
-        self.assertEqual(suggestions[-1], 'Позиция 2')
+        self.assertEqual(suggestions[-1], self.item.name)
         self.assertNotIn('Не показывать', suggestions)
         self.assertNotIn('Неактивная позиция', suggestions)
         self.assertEqual(suggestions.count('Позиция 31'), 1)
-        self.assertEqual(
-            response.context['item_prices'],
-            {
-                f'позиция {index}': '1.00'
-                for index in range(31, 1, -1)
-            },
-        )
-        self.assertContains(response, '<datalist id="recent-item-names">')
+        expected_item_prices = {
+            f'позиция {index}': '1.00'
+            for index in range(31, -1, -1)
+        }
+        expected_item_prices[self.item.name.casefold()] = str(self.item.price)
+        self.assertEqual(response.context['item_prices'], expected_item_prices)
+        self.assertContains(response, '<datalist id="recent-item-names"></datalist>')
+        self.assertContains(response, 'id="active-item-names"')
+        self.assertNotContains(response, '<option value="Позиция 31">')
         self.assertNotContains(response, 'Неактивная позиция')
 
     def test_multiple_items_show_item_dropdown_and_item_type_name(self):
@@ -1518,7 +1519,7 @@ class TransactionViewsTests(TestCase):
         )
 
         self.assertRedirects(response, reverse('transactions:product_group_select'))
-        item_type = ItemType.objects.get(name='Others')
+        item_type = ItemType.objects.get(handle='product-other')
         self.assertTrue(item_type.is_product_group)
         item = Item.objects.get(name='Новая книга')
         self.assertEqual(item.item_type, item_type)
@@ -1527,6 +1528,144 @@ class TransactionViewsTests(TestCase):
         self.assertEqual(transaction.cashier, self.user)
         self.assertEqual(transaction.price, Decimal('25.50'))
         self.assertEqual(transaction.quantity, 2)
+
+    def test_new_product_suggestions_filter_and_sort_active_product_group_items(self):
+        self.grant_directory_permission(self.user, 'add_item')
+        product_group_one = ItemType.objects.create(
+            name='Product group one',
+            handle='product-group-one-for-suggestions',
+            is_product_group=True,
+            order_number=2,
+        )
+        product_group_two = ItemType.objects.create(
+            name='Product group two',
+            handle='product-group-two-for-suggestions',
+            is_product_group=True,
+            order_number=3,
+        )
+        base_time = timezone.now().replace(
+            hour=0,
+            minute=0,
+            second=0,
+            microsecond=0,
+        )
+        products = {
+            name: Item.objects.create(
+                item_type=item_type,
+                name=name,
+                handle=handle,
+                price=price,
+                is_active=is_active,
+            )
+            for name, item_type, handle, price, is_active in (
+                (
+                    'Beta product',
+                    product_group_one,
+                    'beta-product-suggestion',
+                    Decimal('2.00'),
+                    True,
+                ),
+                (
+                    'Alpha product',
+                    product_group_two,
+                    'alpha-product-suggestion',
+                    Decimal('3.00'),
+                    True,
+                ),
+                (
+                    'Zulu recent product',
+                    product_group_one,
+                    'zulu-product-suggestion',
+                    Decimal('4.00'),
+                    True,
+                ),
+                (
+                    'Zero price product',
+                    product_group_one,
+                    'zero-price-product-suggestion',
+                    Decimal('0.00'),
+                    True,
+                ),
+                (
+                    'Inactive product',
+                    product_group_one,
+                    'inactive-product-suggestion',
+                    Decimal('5.00'),
+                    False,
+                ),
+                (
+                    'Not a product group item',
+                    self.item_type,
+                    'non-group-product-suggestion',
+                    Decimal('6.00'),
+                    True,
+                ),
+            )
+        }
+        transaction_times = {
+            'Alpha product': base_time + timedelta(hours=2),
+            'Beta product': base_time + timedelta(hours=10),
+            'Zulu recent product': base_time + timedelta(days=1),
+            'Inactive product': base_time + timedelta(days=2),
+            'Not a product group item': base_time + timedelta(days=3),
+        }
+        for name, created_at in transaction_times.items():
+            Transaction.objects.create(
+                item=products[name],
+                price=products[name].price,
+                cashier=self.user,
+                created_at=created_at,
+            )
+
+        response = self.client.get(reverse('transactions:new_product_transaction'))
+
+        self.assertEqual(
+            response.context['product_names'],
+            [
+                'Zulu recent product',
+                'Alpha product',
+                'Beta product',
+                'Zero price product',
+            ],
+        )
+        self.assertEqual(
+            response.context['product_prices'],
+            {
+                'zulu recent product': '4.00',
+                'alpha product': '3.00',
+                'beta product': '2.00',
+            },
+        )
+        self.assertContains(response, '<datalist id="recent-product-names">')
+        self.assertContains(response, 'list="recent-product-names"')
+        self.assertNotContains(response, 'Inactive product')
+        self.assertNotContains(response, 'Not a product group item')
+
+    def test_new_product_suggestions_include_all_products_without_backend_limit(self):
+        self.grant_directory_permission(self.user, 'add_item')
+        product_group = ItemType.objects.create(
+            name='Large product group',
+            handle='large-product-group-for-suggestions',
+            is_product_group=True,
+            order_number=2,
+        )
+        for index in range(35):
+            Item.objects.create(
+                item_type=product_group,
+                name=f'Product {index:02}',
+                handle=f'product-suggestion-{index:02}',
+                price=Decimal('1.00'),
+            )
+
+        response = self.client.get(reverse('transactions:new_product_transaction'))
+
+        product_names = response.context['product_names']
+        self.assertEqual(len(product_names), 35)
+        self.assertEqual(product_names[0], 'Product 00')
+        self.assertEqual(product_names[-1], 'Product 34')
+        self.assertContains(response, '<datalist id="recent-product-names"></datalist>')
+        self.assertContains(response, 'id="product-names-data"')
+        self.assertNotContains(response, '<option value="Product 00">')
 
     def test_new_product_can_be_created_inactive(self):
         self.grant_directory_permission(self.user, 'add_item')
@@ -1570,7 +1709,38 @@ class TransactionViewsTests(TestCase):
         self.assertEqual(transaction.item, existing_item)
         self.assertEqual(transaction.price, Decimal('4.50'))
         self.assertEqual(transaction.quantity, 3)
+        existing_item.refresh_from_db()
+        self.assertEqual(existing_item.price, Decimal('3.00'))
         self.assertFalse(ItemType.objects.filter(name='Others').exists())
+
+    def test_new_product_reactivates_existing_item_without_updating_its_price(self):
+        self.grant_directory_permission(self.user, 'add_item')
+        inactive_item = Item.objects.create(
+            item_type=self.item_type,
+            name='Неактивный товар из справочника',
+            handle='inactive-product-for-new-transaction',
+            price=Decimal('3.00'),
+            is_active=False,
+        )
+
+        response = self.client.post(
+            reverse('transactions:new_product_transaction'),
+            {
+                'name': inactive_item.name.upper(),
+                'price': '4.50',
+                'quantity': '2',
+                'keep_active': 'on',
+            },
+        )
+
+        self.assertRedirects(response, reverse('transactions:product_group_select'))
+        inactive_item.refresh_from_db()
+        self.assertTrue(inactive_item.is_active)
+        self.assertEqual(inactive_item.price, Decimal('3.00'))
+        transaction = Transaction.objects.get()
+        self.assertEqual(transaction.item, inactive_item)
+        self.assertEqual(transaction.price, Decimal('4.50'))
+        self.assertEqual(transaction.quantity, 2)
 
     def test_item_type_without_active_items_has_disabled_button(self):
         inactive_type = ItemType.objects.create(
