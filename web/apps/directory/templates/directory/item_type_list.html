@@ -5,24 +5,24 @@
 {% block content %}
 <div class="d-flex flex-column align-items-center justify-content-md-center px-3 text-center" style="min-height: calc(100vh - 140px);">
     <div class="w-100" style="max-width: 800px;">
-        <h1 class="fw-normal h3 mb-0 text-body">{{ directory_app_verbose_name }}</h1>
+        <h1 class="fw-normal h3 mb-0">{{ directory_app_verbose_name }}</h1>
 
         {% if item_types %}
             {% regroup item_types by is_product_group as grouped_items %}
 
-            {% for group in grouped_items %}
-                <div class="d-flex align-items-center my-4">
-                    <hr class="flex-grow-1 m-0">
-                    <span class="px-3 text-secondary small text-uppercase">
-                        {% if group.grouper %}Товары{% else %}Категории{% endif %}
-                    </span>
-                    <hr class="flex-grow-1 m-0">
-                </div>
+            {% with btn_classes="btn btn-danger w-100 h-100 py-3 d-flex align-items-center justify-content-center fs-5" %}
+                {% for group in grouped_items %}
+                    <div class="d-flex align-items-center my-4">
+                        <hr class="flex-grow-1 m-0">
+                        <span class="px-3 text-body-secondary fw-light small text-uppercase">
+                            {% if group.grouper %}Товары{% else %}Категории{% endif %}
+                        </span>
+                        <hr class="flex-grow-1 m-0">
+                    </div>
 
-                <div class="row row-cols-1 row-cols-sm-2 g-3">
-                    {% for item_type in group.list %}
-                        <div class="col">
-                            {% with btn_classes="btn btn-danger w-100 h-100 py-3 d-flex align-items-center justify-content-center fs-5" %}
+                    <div class="row row-cols-1 row-cols-sm-2 g-3">
+                        {% for item_type in group.list %}
+                            <div class="col">
                                 {% if item_type.has_items %}
                                     <a href="{% url 'directory:item_type_detail' item_type.pk %}" class="{{ btn_classes }}">
                                         {{ item_type.name }}
@@ -32,16 +32,18 @@
                                         {{ item_type.name }}
                                     </button>
                                 {% endif %}
-                            {% endwith %}
-                        </div>
-                    {% endfor %}
-                </div>
-            {% endfor %}
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% endfor %}
+            {% endwith %}
         {% else %}
             <hr class="my-4">
-            <p class="text-secondary fs-5 fst-italic mb-0">
-                В справочнике пока нет типов номенклатуры с заданными ценами.
-            </p>
+            <div class="text-center py-5">
+                <p class="fw-light text-uppercase small text-body-secondary mb-0">
+                    В справочнике пока нет типов номенклатуры с заданными ценами
+                </p>
+            </div>
         {% endif %}
     </div>
 </div>

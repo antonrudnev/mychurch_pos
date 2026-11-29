@@ -5,46 +5,51 @@
 {% block content %}
 <div class="row justify-content-center px-3 mt-4">
     <div class="col-12" style="max-width: 800px;">
-        <div class="text-center border-bottom border-subtle pb-4 mb-4">
-            <h1 class="fw-normal h3 m-0 text-body">{{ item_type.name }}</h1>
+        <div class="text-center border-bottom pb-4 mb-4">
+            <h1 class="fw-normal h3 m-0">{{ item_type.name }}</h1>
         </div>
 
         <div class="my-4">
             {% for item in items %}
-                <div class="py-3">
-                    <div class="d-flex flex-column flex-md-row justify-content-between gap-2">
+                <a href="{% url 'directory:item_detail' item.pk %}{% if page_obj %}?page={{ page_obj.number }}{% endif %}"
+                   class="link-body-emphasis text-decoration-none">
+                    <div class="d-flex flex-column flex-md-row justify-content-between gap-2 py-3">
                         <div>
-                            <h2 class="fw-normal h5 mb-1 text-body">
-                                {% if perms.directory.view_item %}
-                                    <a href="{% url 'directory:item_detail' item.pk %}?page={{ page_obj.number }}" class="link-body-emphasis text-decoration-none">{{ item.name }}</a>
-                                {% else %}
-                                    {{ item.name }}
-                                {% endif %}
+                            <h2 class="fw-normal h5 mb-1">
+                                {{ item.name }}
                             </h2>
-                            <p class="text-secondary mb-0 fs-6 fw-light">{{ item.item_type.name }}</p>
+                            <p class="text-body-secondary fw-light small text-uppercase mb-0">
+                                {{ item.item_type.name }}
+                            </p>
                         </div>
-                        <div class="text-md-end">
-                            <div>
+                        <div class="d-flex d-md-block justify-content-between align-items-center gap-2 text-md-end flex-shrink-0">
+                            <div class="text-nowrap">
                                 {% if item.price is None %}
                                     —
                                 {% elif item.price == 0 %}
                                     Сумма по запросу
                                 {% else %}
-                                    {{ item.price|floatformat:2 }} &#8381;
+                                    {{ item.price|floatformat:2 }} ₽
                                 {% endif %}
                             </div>
-                            <div class="text-secondary small">
-                                {% if item.is_active %}<span class="text-success">Доступно</span>{% else %}<span class="text-danger">Не доступно</span>{% endif %}
+                            <div class="small">
+                                {% if item.is_active %}
+                                    <span class="text-success">Доступно</span>
+                                {% else %}
+                                    <span class="text-danger">Недоступно</span>
+                                {% endif %}
                             </div>
                         </div>
                     </div>
-                </div>
+                </a>
                 {% if not forloop.last %}
-                    <div class="border-top border-subtle my-2"></div>
+                    <hr class="my-2">
                 {% endif %}
             {% empty %}
                 <div class="text-center py-5">
-                    <h2 class="fw-light text-uppercase small text-muted mb-2">В этой категории пока нет позиций</h2>
+                    <p class="fw-light text-uppercase small text-body-secondary mb-0">
+                        В этой категории пока нет позиций
+                    </p>
                 </div>
             {% endfor %}
         </div>
@@ -52,49 +57,45 @@
         {% if is_paginated %}
             <nav aria-label="Навигация по списку позиций" class="my-4">
                 <ul class="pagination pagination-sm justify-content-center m-0 gap-1">
-                    {% if page_obj.has_previous %}
-                        <li class="page-item">
-                            <a class="page-link border-subtle text-secondary" href="?page={{ page_obj.previous_page_number }}" aria-label="Предыдущая">
-                                <i class="bi bi-chevron-left"></i>
-                            </a>
-                        </li>
-                    {% else %}
-                        <li class="page-item disabled">
-                            <span class="page-link border-subtle text-body-tertiary"><i class="bi bi-chevron-left"></i></span>
-                        </li>
-                    {% endif %}
+                    <li class="page-item {% if not page_obj.has_previous %}disabled{% endif %}">
+                        <a class="page-link {% if page_obj.has_previous %}text-body-secondary{% else %}text-body-tertiary{% endif %}"
+                           href="{% if page_obj.has_previous %}?page={{ page_obj.previous_page_number }}{% else %}#{% endif %}"
+                           aria-label="Предыдущая" {% if not page_obj.has_previous %}tabindex="-1" aria-disabled="true"{% endif %}>
+                            <i class="bi bi-chevron-left" aria-hidden="true"></i>
+                        </a>
+                    </li>
 
                     {% for num in page_obj.paginator.page_range %}
                         {% if page_obj.number == num %}
                             <li class="page-item active" aria-current="page">
-                                <span class="page-link btn-primary border-primary fw-normal">{{ num }}</span>
+                                <span class="page-link fw-normal">{{ num }}</span>
                             </li>
                         {% elif num > page_obj.number|add:'-3' and num < page_obj.number|add:'3' %}
                             <li class="page-item">
-                                <a class="page-link border-subtle text-secondary fw-light" href="?page={{ num }}">{{ num }}</a>
+                                <a class="page-link text-body-secondary fw-light" href="?page={{ num }}">
+                                    {{ num }}
+                                </a>
                             </li>
                         {% endif %}
                     {% endfor %}
 
-                    {% if page_obj.has_next %}
-                        <li class="page-item">
-                            <a class="page-link border-subtle text-secondary" href="?page={{ page_obj.next_page_number }}" aria-label="Следующая">
-                                <i class="bi bi-chevron-right"></i>
-                            </a>
-                        </li>
-                    {% else %}
-                        <li class="page-item disabled">
-                            <span class="page-link border-subtle text-body-tertiary"><i class="bi bi-chevron-right"></i></span>
-                        </li>
-                    {% endif %}
+                    <li class="page-item {% if not page_obj.has_next %}disabled{% endif %}">
+                        <a class="page-link {% if page_obj.has_next %}text-body-secondary{% else %}text-body-tertiary{% endif %}"
+                           href="{% if page_obj.has_next %}?page={{ page_obj.next_page_number }}{% else %}#{% endif %}"
+                           aria-label="Следующая" {% if not page_obj.has_next %}tabindex="-1" aria-disabled="true"{% endif %}>
+                            <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                        </a>
+                    </li>
                 </ul>
             </nav>
         {% endif %}
 
-        <div class="border-top border-subtle my-4"></div>
-        <a href="{% url 'directory:home' %}" class="btn btn-outline-secondary w-100 py-2 fw-light text-uppercase">
-            <i class="bi bi-arrow-left me-1"></i> Вернуться
-        </a>
+        <hr class="my-4">
+        <div class="d-grid gap-3 mb-4">
+            <a href="{% url 'directory:home' %}" class="btn btn-outline-secondary py-2 fw-light text-uppercase">
+                <i class="bi bi-arrow-left me-1" aria-hidden="true"></i> Вернуться
+            </a>
+        </div>
     </div>
 </div>
 {% endblock %}
