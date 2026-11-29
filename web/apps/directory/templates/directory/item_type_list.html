@@ -20,16 +20,30 @@
                         <hr class="flex-grow-1 m-0">
                     </div>
 
-                    <div class="row row-cols-1 row-cols-sm-2 g-3">
+                    <div class="row row-cols-1 row-cols-sm-2 g-3 {% if group.grouper and perms.directory.change_itemtype %}sortable-product-group{% endif %}"
+                        {% if group.grouper and perms.directory.change_itemtype %}
+                            data-reorder-url="{% url 'directory:item_type_reorder' %}"
+                            data-csrf-token="{{ csrf_token }}"
+                        {% endif %}>
                         {% for item_type in group.list %}
-                            <div class="col">
+                            <div class="col {% if group.grouper %}sortable-item{% endif %}" {% if group.grouper %}data-id="{{ item_type.pk }}"{% endif %}>
                                 {% if item_type.has_items %}
-                                    <a href="{% url 'directory:item_type_detail' item_type.pk %}" class="{{ btn_classes }}">
+                                    <a href="{% url 'directory:item_type_detail' item_type.pk %}"
+                                       class="{{ btn_classes }} {% if group.grouper and perms.directory.change_itemtype %}position-relative{% endif %}"
+                                       {% if group.grouper and perms.directory.change_itemtype %}draggable="false"{% endif %}>
                                         {{ item_type.name }}
+                                        {% if group.grouper and perms.directory.change_itemtype %}
+                                            <i class="bi bi-grip-vertical position-absolute end-0 me-3 opacity-50" aria-hidden="true"></i>
+                                        {% endif %}
                                     </a>
                                 {% else %}
-                                    <button type="button" class="{{ btn_classes }}" disabled>
+                                    <button type="button"
+                                            class="{{ btn_classes }} {% if group.grouper and perms.directory.change_itemtype %}position-relative{% endif %}"
+                                            disabled>
                                         {{ item_type.name }}
+                                        {% if group.grouper and perms.directory.change_itemtype %}
+                                            <i class="bi bi-grip-vertical position-absolute end-0 me-3 opacity-50" aria-hidden="true"></i>
+                                        {% endif %}
                                     </button>
                                 {% endif %}
                             </div>
@@ -47,4 +61,43 @@
         {% endif %}
     </div>
 </div>
+
+{% if perms.directory.change_itemtype and item_types %}
+    {% load static %}
+    <script src="{% static 'js/Sortable.min.js' %}"></script>
+    <script>
+        (() => {
+            const grid = document.querySelector('.sortable-product-group');
+            if (!grid) return;
+
+            new Sortable(grid, {
+                animation: 150,
+                delay: 150,
+                delayOnTouchOnly: true,
+                ghostClass: 'opacity-50',
+                onEnd: async () => {
+                    const orderedIds = Array.from(grid.querySelectorAll('.sortable-item'))
+                        .map((el) => Number(el.dataset.id));
+
+                    try {
+                        const response = await fetch(grid.dataset.reorderUrl, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'X-CSRFToken': grid.dataset.csrfToken,
+                            },
+                            body: JSON.stringify({ ids: orderedIds }),
+                        });
+
+                        if (!response.ok) {
+                            console.error('Ошибка сохранения порядка:', response.status);
+                        }
+                    } catch (error) {
+                        console.error('Сетевая ошибка при сохранении порядка:', error);
+                    }
+                },
+            });
+        })();
+    </script>
+{% endif %}
 {% endblock %}

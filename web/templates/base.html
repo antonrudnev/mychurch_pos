@@ -8,8 +8,8 @@
 
     <link rel="icon" type="image/png" href="{% if is_test_environment %}{% static 'images/testicon.png' %}{% else %}{% static 'images/favicon.png' %}{% endif %}">
 
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">       
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.2/font/bootstrap-icons.min.css">    
+    <link rel="stylesheet" href="{% static 'css/bootstrap.min.css' %}">
+    <link rel="stylesheet" href="{% static 'css/bootstrap-icons.min.css' %}">
 
     <!-- Скрипт против мерцания: выполняется до отрисовки body -->
     <script>
@@ -152,11 +152,7 @@
     <time id="application-clock" data-time-zone="{{ TIME_ZONE }}" datetime="{% now 'c' %}">{% now "d.m.Y H:i:s" %}</time>
 </footer>
 
-<!-- Далее подключается bootstrap.bundle.min.js и ваш отрефакторенный <script> -->
-
-
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous"></script>
-
+<script src="{% static 'js/bootstrap.bundle.min.js' %}"></script>
 <script>
     (() => {
         'use strict';

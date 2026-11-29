@@ -1,10 +1,15 @@
-from django.db.models import Exists, OuterRef, Q
-from django.contrib.auth.mixins import PermissionRequiredMixin
+import json
+
 from django import forms
 from django.contrib import messages
+from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.db.models import Exists, OuterRef, Q
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.views import View
 from django.views.generic import ListView, TemplateView
 
 from .models import Item, ItemType
@@ -198,3 +203,37 @@ class ItemDetailView(PermissionRequiredMixin, TemplateView):
             },
             status=status,
         )
+
+
+class ItemTypeReorderView(PermissionRequiredMixin, View):
+    permission_required = 'directory.change_itemtype'
+    raise_exception = True
+
+    def post(self, request, *args, **kwargs):
+        try:
+            payload = json.loads(request.body)
+            ordered_ids = [int(pk) for pk in payload.get('ids', [])]
+        except (ValueError, TypeError, json.JSONDecodeError):
+            return JsonResponse({'status': 'error', 'message': 'Некорректные данные'}, status=400)
+
+        if not ordered_ids:
+            return JsonResponse({'status': 'ok'})
+
+        with transaction.atomic():
+            items_qs = ItemType.objects.select_for_update().filter(
+                pk__in=ordered_ids,
+                is_product_group=True,
+            )
+            items_map = {item.pk: item for item in items_qs}
+
+            to_update = []
+            for index, pk in enumerate(ordered_ids, start=1):
+                item = items_map.get(pk)
+                if item and item.order_number != index:
+                    item.order_number = index
+                    to_update.append(item)
+
+            if to_update:
+                ItemType.objects.bulk_update(to_update, ['order_number'])
+
+        return JsonResponse({'status': 'ok'})
