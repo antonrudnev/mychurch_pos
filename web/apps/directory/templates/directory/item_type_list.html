@@ -1,4 +1,19 @@
 {% extends "base.html" %}
+{% load static %}
+
+{% block extra_css %}
+    {% if perms.directory.change_itemtype and item_types %}
+        <style>
+            .sortable-product-group .sortable-item,
+            .sortable-product-group .sortable-item a,
+            .sortable-product-group .sortable-item button {
+                -webkit-touch-callout: none;
+                -webkit-user-select: none;
+                user-select: none;
+            }
+        </style>
+    {% endif %}
+{% endblock %}
 
 {% block title %}{{ directory_app_verbose_name }} — Церковная лавка{% endblock %}
 
@@ -61,43 +76,49 @@
         {% endif %}
     </div>
 </div>
+{% endblock %}
 
-{% if perms.directory.change_itemtype and item_types %}
-    {% load static %}
-    <script src="{% static 'js/Sortable.min.js' %}"></script>
-    <script>
-        (() => {
-            const grid = document.querySelector('.sortable-product-group');
-            if (!grid) return;
+{% block extra_js %}
+    {% if perms.directory.change_itemtype and item_types %}
+        <script src="{% static 'js/Sortable.min.js' %}"></script>
+        <script>
+            (() => {
+                const grid = document.querySelector('.sortable-product-group');
+                if (!grid) return;
 
-            new Sortable(grid, {
-                animation: 150,
-                delay: 150,
-                delayOnTouchOnly: true,
-                ghostClass: 'opacity-50',
-                onEnd: async () => {
-                    const orderedIds = Array.from(grid.querySelectorAll('.sortable-item'))
-                        .map((el) => Number(el.dataset.id));
+                grid.addEventListener('contextmenu', (e) => {
+                    e.preventDefault();
+                });
 
-                    try {
-                        const response = await fetch(grid.dataset.reorderUrl, {
-                            method: 'POST',
-                            headers: {
-                                'Content-Type': 'application/json',
-                                'X-CSRFToken': grid.dataset.csrfToken,
-                            },
-                            body: JSON.stringify({ ids: orderedIds }),
-                        });
+                new Sortable(grid, {
+                    animation: 150,
+                    delay: 150,
+                    delayOnTouchOnly: true,
+                    touchStartThreshold: 5,
+                    ghostClass: 'opacity-50',
+                    onEnd: async () => {
+                        const orderedIds = Array.from(grid.querySelectorAll('.sortable-item'))
+                            .map((el) => Number(el.dataset.id));
 
-                        if (!response.ok) {
-                            console.error('Ошибка сохранения порядка:', response.status);
+                        try {
+                            const response = await fetch(grid.dataset.reorderUrl, {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    'X-CSRFToken': grid.dataset.csrfToken,
+                                },
+                                body: JSON.stringify({ ids: orderedIds }),
+                            });
+
+                            if (!response.ok) {
+                                console.error('Ошибка сохранения порядка:', response.status);
+                            }
+                        } catch (error) {
+                            console.error('Сетевая ошибка при сохранении порядка:', error);
                         }
-                    } catch (error) {
-                        console.error('Сетевая ошибка при сохранении порядка:', error);
-                    }
-                },
-            });
-        })();
-    </script>
-{% endif %}
+                    },
+                });
+            })();
+        </script>
+    {% endif %}
 {% endblock %}
