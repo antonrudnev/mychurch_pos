@@ -5,7 +5,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction as db_transaction
-from django.db.models import Exists, Max, OuterRef, Prefetch
+from django.db.models import Exists, F, Max, OuterRef, Prefetch, Q
 from django.http import HttpResponseBadRequest, HttpResponseNotFound
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -940,13 +940,12 @@ class NewOpenListItemView(PermissionRequiredMixin, TemplateView):
         price = form.cleaned_data['price']
         with db_transaction.atomic():
             normalized_name = name.casefold()
+            items = Item.objects.filter(item_type=self.item_type).order_by('pk')
             item = next(
                 (
                     candidate
-                    for candidate in Item.objects.filter(
-                        item_type=self.item_type,
-                        is_active=True,
-                    ).order_by('pk').iterator()
+                    for is_active in (True, False)
+                    for candidate in items.filter(is_active=is_active).iterator()
                     if candidate.name.casefold() == normalized_name
                 ),
                 None,
@@ -958,9 +957,10 @@ class NewOpenListItemView(PermissionRequiredMixin, TemplateView):
                     handle=get_unique_item_handle(name),
                     price=price,
                 )
-            elif item.price != price:
+            elif item.price != price or not item.is_active:
                 item.price = price
-                item.save(update_fields=['price'])
+                item.is_active = True
+                item.save(update_fields=['price', 'is_active'])
 
             Transaction.objects.create(
                 item=item,
@@ -976,24 +976,42 @@ class NewOpenListItemView(PermissionRequiredMixin, TemplateView):
             else 'transactions:item_type_select'
         )
 
-    def get_recent_item_names(self):
+    def get_recent_items(self):
         return (
-            Transaction.objects
-            .filter(item__item_type=self.item_type)
-            .values('item__name')
-            .annotate(last_used=Max('created_at'))
-            .order_by('-last_used', 'item__name')
-            .values_list('item__name', flat=True)[:30]
+            Item.objects
+            .filter(item_type=self.item_type, is_active=True)
+            .annotate(
+                last_used=Max(
+                    'transactions__created_at',
+                    filter=Q(transactions__is_deleted=False),
+                )
+            )
+            .order_by(F('last_used').desc(nulls_last=True), 'name')
         )
 
     def render_form(self, request, form, status=200):
+        recent_item_names = []
+        item_prices = {}
+        seen_names = set()
+        for item in self.get_recent_items().iterator():
+            normalized_name = item.name.casefold()
+            if normalized_name in seen_names:
+                continue
+            seen_names.add(normalized_name)
+            recent_item_names.append(item.name)
+            if item.price is not None:
+                item_prices[normalized_name] = str(item.price)
+            if len(recent_item_names) == 30:
+                break
+
         return render(
             request,
             self.template_name,
             {
                 'form': form,
                 'item_type': self.item_type,
-                'recent_item_names': self.get_recent_item_names(),
+                'recent_item_names': recent_item_names,
+                'item_prices': item_prices,
             },
             status=status,
         )

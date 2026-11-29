@@ -48,4 +48,20 @@
         {% endif %}
     </div>
 </div>
+{{ item_prices|json_script:"active-item-prices" }}
+<script>
+    const nameInput = document.getElementById('id_name');
+    const priceInput = document.getElementById('id_price');
+    const itemPrices = JSON.parse(document.getElementById('active-item-prices').textContent);
+
+    function updatePriceFromItemName() {
+        const normalizedName = nameInput.value.trim().toLowerCase();
+        if (Object.prototype.hasOwnProperty.call(itemPrices, normalizedName)) {
+            priceInput.value = itemPrices[normalizedName];
+        }
+    }
+
+    nameInput.addEventListener('input', updatePriceFromItemName);
+    nameInput.addEventListener('change', updatePriceFromItemName);
+</script>
 {% endblock %}

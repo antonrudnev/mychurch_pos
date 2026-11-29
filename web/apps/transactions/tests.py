@@ -1148,6 +1148,27 @@ class TransactionViewsTests(TestCase):
         self.assertEqual(transaction.item, self.item)
         self.assertEqual(transaction.price, Decimal('15.00'))
 
+    def test_open_list_form_restores_inactive_item_and_updates_its_price(self):
+        self.item_type.is_open_list = True
+        self.item_type.save(update_fields=['is_open_list'])
+        self.item.is_active = False
+        self.item.save(update_fields=['is_active'])
+        item_count = Item.objects.filter(item_type=self.item_type).count()
+
+        response = self.client.post(
+            reverse('transactions:new_open_list_item', args=[self.item_type.id]),
+            {'name': self.item.name.upper(), 'price': '15.00'},
+        )
+
+        self.assertRedirects(response, reverse('transactions:item_type_select'))
+        self.assertEqual(Item.objects.filter(item_type=self.item_type).count(), item_count)
+        self.item.refresh_from_db()
+        self.assertTrue(self.item.is_active)
+        self.assertEqual(self.item.price, Decimal('15.00'))
+        transaction = Transaction.objects.get()
+        self.assertEqual(transaction.item, self.item)
+        self.assertEqual(transaction.price, Decimal('15.00'))
+
     def test_open_list_suggestions_are_30_latest_unique_names_for_same_type(self):
         self.item_type.is_open_list = True
         self.item_type.save(update_fields=['is_open_list'])
@@ -1174,6 +1195,19 @@ class TransactionViewsTests(TestCase):
             price=Decimal('1.00'),
             cashier=self.user,
             created_at=base_time + timedelta(minutes=33),
+        )
+        inactive_item = Item.objects.create(
+            item_type=self.item_type,
+            name='Неактивная позиция',
+            handle='inactive-open-list-item',
+            price=Decimal('9.00'),
+            is_active=False,
+        )
+        Transaction.objects.create(
+            item=inactive_item,
+            price=Decimal('9.00'),
+            cashier=self.user,
+            created_at=base_time + timedelta(days=2),
         )
         other_type = ItemType.objects.create(
             name='Другая открытая категория',
@@ -1203,8 +1237,17 @@ class TransactionViewsTests(TestCase):
         self.assertEqual(suggestions[0], 'Позиция 31')
         self.assertEqual(suggestions[-1], 'Позиция 2')
         self.assertNotIn('Не показывать', suggestions)
+        self.assertNotIn('Неактивная позиция', suggestions)
         self.assertEqual(suggestions.count('Позиция 31'), 1)
+        self.assertEqual(
+            response.context['item_prices'],
+            {
+                f'позиция {index}': '1.00'
+                for index in range(31, 1, -1)
+            },
+        )
         self.assertContains(response, '<datalist id="recent-item-names">')
+        self.assertNotContains(response, 'Неактивная позиция')
 
     def test_multiple_items_show_item_dropdown_and_item_type_name(self):
         additional_item = Item.objects.create(
