@@ -56,15 +56,18 @@
             return;
         }
 
+        const hasEnoughChars = searchTerm.length >= 2;
         let visibleOptions = 0;
+
         for (const option of itemOptions) {
-            option.hidden = !searchTerm || !option.dataset.name.toLocaleLowerCase().includes(searchTerm);
+            option.hidden = !hasEnoughChars || !option.dataset.name.toLocaleLowerCase().includes(searchTerm);
             if (!option.hidden) {
                 visibleOptions += 1;
             }
         }
-        noItemMatches.hidden = !searchTerm || visibleOptions > 0;
-        itemSuggestions.hidden = !searchTerm;
+
+        noItemMatches.hidden = !hasEnoughChars || visibleOptions > 0;
+        itemSuggestions.hidden = !hasEnoughChars || visibleOptions === 0;
     });
 </script>
 {% endblock %}
