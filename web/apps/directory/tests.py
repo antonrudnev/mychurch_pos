@@ -1,3 +1,4 @@
+import json
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -539,3 +540,126 @@ class DirectoryViewsTests(TestCase):
             ).status_code,
             403,
         )
+
+    def test_item_reorder_preserves_nonconsecutive_numbers_and_ignores_hidden_items(self):
+        self.grant_permission('change_item')
+        item_type = self.create_item_type(
+            'Каталог сортировка позиций',
+            'catalog-item-reorder',
+        )
+        first_item = self.create_item(
+            item_type,
+            'Каталог сортировка первая',
+            'catalog-item-reorder-first',
+            Decimal('3.00'),
+        )
+        second_item = self.create_item(
+            item_type,
+            'Каталог сортировка вторая',
+            'catalog-item-reorder-second',
+            Decimal('5.00'),
+        )
+        hidden_zero_price_item = self.create_item(
+            item_type,
+            'Каталог сортировка нулевая',
+            'catalog-item-reorder-zero',
+            Decimal('0.00'),
+        )
+        hidden_no_price_item = self.create_item(
+            item_type,
+            'Каталог сортировка без цены',
+            'catalog-item-reorder-no-price',
+            None,
+        )
+        Item.objects.filter(pk=first_item.pk).update(order_number=4)
+        Item.objects.filter(pk=second_item.pk).update(order_number=12)
+        Item.objects.filter(pk=hidden_zero_price_item.pk).update(order_number=1)
+        Item.objects.filter(pk=hidden_no_price_item.pk).update(order_number=2)
+
+        response = self.client.post(
+            reverse('directory:item_reorder', args=[item_type.pk]),
+            data=json.dumps({'ids': [second_item.pk, first_item.pk]}),
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        first_item.refresh_from_db()
+        second_item.refresh_from_db()
+        hidden_zero_price_item.refresh_from_db()
+        hidden_no_price_item.refresh_from_db()
+        self.assertEqual(first_item.order_number, 12)
+        self.assertEqual(second_item.order_number, 4)
+        self.assertEqual(hidden_zero_price_item.order_number, 1)
+        self.assertEqual(hidden_no_price_item.order_number, 2)
+
+    def test_item_reorder_renumbers_duplicate_existing_numbers(self):
+        self.grant_permission('change_item')
+        item_type = self.create_item_type(
+            'Каталог дубли сортировки',
+            'catalog-item-reorder-duplicates',
+        )
+        first_item = self.create_item(
+            item_type,
+            'Каталог дубль первая позиция',
+            'catalog-item-reorder-duplicate-first',
+            Decimal('3.00'),
+        )
+        second_item = self.create_item(
+            item_type,
+            'Каталог дубль вторая позиция',
+            'catalog-item-reorder-duplicate-second',
+            Decimal('5.00'),
+        )
+        Item.objects.filter(pk__in=[first_item.pk, second_item.pk]).update(
+            order_number=9
+        )
+
+        response = self.client.post(
+            reverse('directory:item_reorder', args=[item_type.pk]),
+            data=json.dumps({'ids': [second_item.pk, first_item.pk]}),
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        first_item.refresh_from_db()
+        second_item.refresh_from_db()
+        self.assertEqual(second_item.order_number, 1)
+        self.assertEqual(first_item.order_number, 2)
+
+    def test_item_reorder_page_shows_visible_items_and_detail_link(self):
+        self.grant_permission('change_item')
+        item_type = self.create_item_type(
+            'Каталог страница сортировки',
+            'catalog-item-reorder-page',
+        )
+        first_item = self.create_item(
+            item_type,
+            'Каталог видимая позиция первая',
+            'catalog-item-reorder-page-first',
+            Decimal('3.00'),
+        )
+        self.create_item(
+            item_type,
+            'Каталог видимая позиция вторая',
+            'catalog-item-reorder-page-second',
+            Decimal('5.00'),
+        )
+        self.create_item(
+            item_type,
+            'Каталог скрытая позиция',
+            'catalog-item-reorder-page-hidden',
+            None,
+        )
+
+        reorder_url = reverse('directory:item_reorder', args=[item_type.pk])
+        response = self.client.get(reorder_url)
+        detail_response = self.client.get(
+            reverse('directory:item_type_detail', args=[item_type.pk])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['items'].count(), 2)
+        self.assertContains(response, first_item.name)
+        self.assertNotContains(response, 'Каталог скрытая позиция')
+        self.assertContains(response, f'data-reorder-url="{reorder_url}"')
+        self.assertContains(detail_response, f'href="{reorder_url}"')

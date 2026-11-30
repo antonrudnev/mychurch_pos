@@ -6,7 +6,17 @@
 <div class="row justify-content-center px-3 mt-4">
     <div class="col-12" style="max-width: 800px;">
         <div class="text-center border-bottom pb-4 mb-4">
-            <h1 class="fw-normal h3 m-0">{{ item_type.name }}</h1>
+            <h1 class="fw-normal h3 m-0 d-inline-flex align-items-center justify-content-center gap-2">
+                <span>{{ item_type.name }}</span>
+                {% if perms.directory.change_item and page_obj.paginator.count > 1 %}
+                    <a href="{% url 'directory:item_reorder' item_type.pk %}"
+                    class="btn btn-sm btn-outline-secondary border-0 text-body-secondary p-1 lh-1"
+                    title="Изменить порядок"
+                    aria-label="Изменить порядок">
+                        <i class="bi bi-view-stacked fs-5" aria-hidden="true"></i>
+                    </a>
+                {% endif %}
+            </h1>
         </div>
 
         <div class="my-4">

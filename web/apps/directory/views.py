@@ -237,3 +237,75 @@ class ItemTypeReorderView(PermissionRequiredMixin, View):
                 ItemType.objects.bulk_update(to_update, ['order_number'])
 
         return JsonResponse({'status': 'ok'})
+
+
+class ItemReorderView(PermissionRequiredMixin, TemplateView):
+    template_name = 'directory/item_reorder.html'
+    permission_required = 'directory.change_item'
+    raise_exception = True
+
+    def dispatch(self, request, *args, **kwargs):
+        self.item_type = get_object_or_404(ItemType, pk=kwargs['pk'])
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_queryset(self):
+        return (
+            Item.objects
+            .filter(item_type=self.item_type)
+            .filter(price__isnull=False)
+            .exclude(price=0)
+            .order_by('order_number', 'name')
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['item_type'] = self.item_type
+        context['items'] = self.get_queryset()
+        return context
+
+    def post(self, request, *args, **kwargs):
+        try:
+            payload = json.loads(request.body)
+            ordered_ids = [int(pk) for pk in payload.get('ids', [])]
+        except (ValueError, TypeError, json.JSONDecodeError):
+            return JsonResponse({'status': 'error', 'message': 'Некорректные данные'}, status=400)
+
+        if not ordered_ids:
+            return JsonResponse({'status': 'ok'})
+
+        with transaction.atomic():
+            items_qs = (
+                Item.objects
+                .select_for_update()
+                .filter(
+                    pk__in=ordered_ids,
+                    item_type=self.item_type,
+                    price__isnull=False,
+                )
+                .exclude(price=0)
+            )
+            items_map = {item.pk: item for item in items_qs}
+            existing_numbers = sorted(
+                item.order_number for item in items_map.values()
+            )
+            if len(existing_numbers) != len(set(existing_numbers)):
+                existing_numbers = range(1, len(existing_numbers) + 1)
+
+            ordered_items = []
+            seen_ids = set()
+            for pk in ordered_ids:
+                item = items_map.get(pk)
+                if item and pk not in seen_ids:
+                    ordered_items.append(item)
+                    seen_ids.add(pk)
+
+            to_update = []
+            for item, order_number in zip(ordered_items, existing_numbers):
+                if item.order_number != order_number:
+                    item.order_number = order_number
+                    to_update.append(item)
+
+            if to_update:
+                Item.objects.bulk_update(to_update, ['order_number'])
+
+        return JsonResponse({'status': 'ok'})

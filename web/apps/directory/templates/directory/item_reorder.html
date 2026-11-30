@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ item_type.name }} — Изменение порядка{% endblock %}
+
+{% block extra_css %}
+    .sortable-row {
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
+        user-select: none;
+        cursor: grab;
+    }
+{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center px-3 mt-4">
+    <div class="col-12" style="max-width: 800px;">
+        <div class="text-center border-bottom pb-4 mb-4">
+            <h1 class="fw-normal h3 mb-2">{{ item_type.name }}</h1>
+            <p class="text-body-secondary fw-light small text-uppercase mb-0">
+                Перетащите для смены порядка
+            </p>
+        </div>
+
+        <div id="sortable-items"
+             class="row row-cols-1 row-cols-md-2 g-2"
+             data-reorder-url="{% url 'directory:item_reorder' item_type.pk %}"
+             data-csrf-token="{{ csrf_token }}">
+            {% for item in items %}
+                <div class="col" data-id="{{ item.pk }}">
+                    <div class="sortable-row d-flex align-items-center gap-3 p-3 border rounded h-100">
+                        <i class="bi bi-grip-vertical text-body-tertiary fs-5 flex-shrink-0" aria-hidden="true"></i>
+                        <span class="flex-grow-1">{{ item.name }}</span>
+                        <i class="bi bi-grip-vertical text-body-tertiary fs-5 flex-shrink-0" aria-hidden="true"></i>
+                    </div>
+                </div>
+            {% empty %}
+                <div class="col-12">
+                    <p class="fw-light text-uppercase small text-body-secondary mb-0">
+                        В этой категории пока нет позиций
+                    </p>
+                </div>
+            {% endfor %}
+        </div>
+
+        <hr class="my-4">
+        <div class="d-grid gap-3 mb-4">
+            <a href="{% url 'directory:item_type_detail' item_type.pk %}" class="btn btn-outline-secondary py-2 fw-light text-uppercase">
+                <i class="bi bi-arrow-left me-1" aria-hidden="true"></i> Вернуться
+            </a>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+    <script src="{% static 'js/Sortable.min.js' %}"></script>
+    <script>
+        (() => {
+            const list = document.getElementById('sortable-items');
+            if (!list) return;
+
+            list.addEventListener('contextmenu', (e) => {
+                e.preventDefault();
+            });
+
+            new Sortable(list, {
+                animation: 150,
+                delay: 150,
+                delayOnTouchOnly: true,
+                touchStartThreshold: 5,
+                ghostClass: 'bg-body-tertiary',
+                onEnd: async () => {
+                    const cols = Array.from(list.querySelectorAll('[data-id]'));
+                    const orderedIds = cols.map((col) => Number(col.dataset.id));
+
+                    try {
+                        const response = await fetch(list.dataset.reorderUrl, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'X-CSRFToken': list.dataset.csrfToken,
+                            },
+                            body: JSON.stringify({ ids: orderedIds }),
+                        });
+
+                        if (!response.ok) {
+                            console.error('Ошибка сохранения порядка:', response.status);
+                        }
+                    } catch (error) {
+                        console.error('Сетевая ошибка при сохранении порядка:', error);
+                    }
+                },
+            });
+        })();
+    </script>
+{% endblock %}
