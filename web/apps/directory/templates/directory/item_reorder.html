@@ -1,14 +1,17 @@
 {% extends "base.html" %}
 {% load static %}
 
-{% block title %}{{ item_type.name }} — Изменение порядка{% endblock %}
+{% block title %}{{ item_type.name }} — {{ directory_app_verbose_name }}{% endblock %}
 
 {% block extra_css %}
     .sortable-row {
         -webkit-touch-callout: none;
-        -webkit-user-select: none;
         user-select: none;
         cursor: grab;
+    }
+
+    .sortable-row:active {
+        cursor: grabbing;
     }
 {% endblock %}
 
@@ -23,29 +26,48 @@
         </div>
 
         <div id="sortable-items"
-             class="row row-cols-1 row-cols-md-2 g-2"
+             class="row row-cols-1 row-cols-md-2 g-2 my-4"
              data-reorder-url="{% url 'directory:item_reorder' item_type.pk %}"
              data-csrf-token="{{ csrf_token }}">
             {% for item in items %}
                 <div class="col" data-id="{{ item.pk }}">
-                    <div class="sortable-row d-flex align-items-center gap-3 p-3 border rounded h-100">
+                    <div class="sortable-row d-flex align-items-center gap-3 p-3 border rounded bg-body h-100">
                         <i class="bi bi-grip-vertical text-body-tertiary fs-5 flex-shrink-0" aria-hidden="true"></i>
-                        <span class="flex-grow-1">{{ item.name }}</span>
+
+                        <div class="flex-grow-1 min-w-0">
+                            <span class="badge rounded-pill fs-6 fw-normal text-wrap text-start lh-sm text-break px-3 py-2 bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle">
+                                {{ item.name }}
+                            </span>
+                        </div>
+
+                        <div class="text-nowrap fw-normal flex-shrink-0 {% if item.is_active %}text-success{% else %}text-danger{% endif %}">
+                            {% if item.price is None %}
+                                —
+                            {% elif item.price == 0 %}
+                                Сумма по запросу
+                            {% else %}
+                                {{ item.price|floatformat:2 }} ₽
+                            {% endif %}
+                        </div>
+
                         <i class="bi bi-grip-vertical text-body-tertiary fs-5 flex-shrink-0" aria-hidden="true"></i>
                     </div>
                 </div>
             {% empty %}
                 <div class="col-12">
-                    <p class="fw-light text-uppercase small text-body-secondary mb-0">
-                        В этой категории пока нет позиций
-                    </p>
+                    <div class="text-center py-5">
+                        <p class="fw-light text-uppercase small text-body-secondary mb-0">
+                            В этой категории пока нет позиций
+                        </p>
+                    </div>
                 </div>
             {% endfor %}
         </div>
 
         <hr class="my-4">
         <div class="d-grid gap-3 mb-4">
-            <a href="{% url 'directory:item_type_detail' item_type.pk %}" class="btn btn-outline-secondary py-2 fw-light text-uppercase">
+            <a href="{% url 'directory:item_type_detail' item_type.pk %}"
+               class="btn btn-outline-secondary py-2 fw-light text-uppercase">
                 <i class="bi bi-arrow-left me-1" aria-hidden="true"></i> Вернуться
             </a>
         </div>
@@ -60,6 +82,8 @@
             const list = document.getElementById('sortable-items');
             if (!list) return;
 
+            let abortController = null;
+
             list.addEventListener('contextmenu', (e) => {
                 e.preventDefault();
             });
@@ -70,9 +94,16 @@
                 delayOnTouchOnly: true,
                 touchStartThreshold: 5,
                 ghostClass: 'bg-body-tertiary',
-                onEnd: async () => {
-                    const cols = Array.from(list.querySelectorAll('[data-id]'));
+                onEnd: async (evt) => {
+                    if (evt.oldIndex === evt.newIndex) return;
+
+                    const cols = Array.from(list.querySelectorAll(':scope > [data-id]'));
                     const orderedIds = cols.map((col) => Number(col.dataset.id));
+
+                    if (abortController) {
+                        abortController.abort();
+                    }
+                    abortController = new AbortController();
 
                     try {
                         const response = await fetch(list.dataset.reorderUrl, {
@@ -82,13 +113,16 @@
                                 'X-CSRFToken': list.dataset.csrfToken,
                             },
                             body: JSON.stringify({ ids: orderedIds }),
+                            signal: abortController.signal,
                         });
 
                         if (!response.ok) {
                             console.error('Ошибка сохранения порядка:', response.status);
                         }
                     } catch (error) {
-                        console.error('Сетевая ошибка при сохранении порядка:', error);
+                        if (error.name !== 'AbortError') {
+                            console.error('Сетевая ошибка при сохранении порядка:', error);
+                        }
                     }
                 },
             });
