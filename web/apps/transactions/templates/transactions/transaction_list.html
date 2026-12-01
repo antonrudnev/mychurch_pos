@@ -41,20 +41,20 @@
                             Название позиции
                         </label>
                         <input id="transaction-search-query"
-                               type="search"
-                               name="q"
-                               value="{{ search_query }}"
-                               class="form-control"
-                               placeholder="Введите название...">
+                            type="search"
+                            name="q"
+                            value="{{ search_query }}"
+                            class="form-control"
+                            placeholder="Введите название...">
                     </div>
                     <div class="col-12 col-sm-auto d-grid">
-                        <button type="submit" class="btn btn-outline-primary fw-light text-uppercase">
+                        <button type="submit" class="btn btn-sm btn-outline-primary fw-light text-uppercase py-sm-2">
                             Применить
                         </button>
                     </div>
                     {% if search_query %}
                         <div class="col-12 col-sm-auto d-grid">
-                            <a href="{{ reset_search_url }}" class="btn btn-outline-secondary fw-light text-uppercase">
+                            <a href="{{ reset_search_url }}" class="btn btn-sm btn-outline-secondary fw-light text-uppercase py-sm-2">
                                 Сбросить
                             </a>
                         </div>
