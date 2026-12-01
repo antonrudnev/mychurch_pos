@@ -134,42 +134,7 @@
             </div>
         {% endwith %}
 
-        {% if is_paginated %}
-            <nav aria-label="Навигация по списку транзакций" class="my-4">
-                <ul class="pagination pagination-sm justify-content-center m-0 gap-1">
-                    <li class="page-item {% if not page_obj.has_previous %}disabled{% endif %}">
-                        <a class="page-link {% if page_obj.has_previous %}text-body-secondary{% else %}text-body-tertiary{% endif %}"
-                           href="{% if page_obj.has_previous %}?{{ list_query_prefix }}page={{ page_obj.previous_page_number }}{% else %}#{% endif %}"
-                           aria-label="Предыдущая" {% if not page_obj.has_previous %}tabindex="-1" aria-disabled="true"{% endif %}>
-                            <i class="bi bi-chevron-left" aria-hidden="true"></i>
-                        </a>
-                    </li>
-
-                    {% for num in page_obj.paginator.page_range %}
-                        {% if page_obj.number == num %}
-                            <li class="page-item active" aria-current="page">
-                                <span class="page-link fw-normal">{{ num }}</span>
-                            </li>
-                        {% elif num > page_obj.number|add:'-3' and num < page_obj.number|add:'3' %}
-                            <li class="page-item">
-                                <a class="page-link text-body-secondary fw-light"
-                                   href="?{{ list_query_prefix }}page={{ num }}">
-                                    {{ num }}
-                                </a>
-                            </li>
-                        {% endif %}
-                    {% endfor %}
-
-                    <li class="page-item {% if not page_obj.has_next %}disabled{% endif %}">
-                        <a class="page-link {% if page_obj.has_next %}text-body-secondary{% else %}text-body-tertiary{% endif %}"
-                           href="{% if page_obj.has_next %}?{{ list_query_prefix }}page={{ page_obj.next_page_number }}{% else %}#{% endif %}"
-                           aria-label="Следующая" {% if not page_obj.has_next %}tabindex="-1" aria-disabled="true"{% endif %}>
-                            <i class="bi bi-chevron-right" aria-hidden="true"></i>
-                        </a>
-                    </li>
-                </ul>
-            </nav>
-        {% endif %}
+        {% include "includes/pagination.html" %}
 
         <hr class="my-4">
         <div class="d-grid gap-3 mb-4">

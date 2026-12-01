@@ -1,0 +1,141 @@
+{% if is_paginated %}
+    <nav aria-label="Навигация по страницам" class="my-4">
+        <ul class="pagination pagination-sm justify-content-center m-0 gap-1">
+            {% if page_obj.has_previous %}
+                <li class="page-item">
+                    <a class="page-link text-body-secondary" href="{% querystring page=page_obj.previous_page_number %}" aria-label="Предыдущая">
+                        <i class="bi bi-chevron-left" aria-hidden="true"></i>
+                    </a>
+                </li>
+            {% else %}
+                <li class="page-item disabled">
+                    <span class="page-link text-body-tertiary" aria-label="Предыдущая" aria-disabled="true">
+                        <i class="bi bi-chevron-left" aria-hidden="true"></i>
+                    </span>
+                </li>
+            {% endif %}
+
+            {% if page_obj.paginator.num_pages <= 5 %}
+                {% for num in page_obj.paginator.page_range %}
+                    {% if page_obj.number == num %}
+                        <li class="page-item active" aria-current="page">
+                            <span class="page-link fw-normal">{{ num }}</span>
+                        </li>
+                    {% else %}
+                        <li class="page-item">
+                            <a class="page-link text-body-secondary fw-light" href="{% querystring page=num %}">
+                                {{ num }}
+                            </a>
+                        </li>
+                    {% endif %}
+                {% endfor %}
+            {% else %}
+                {% if page_obj.number == 1 %}
+                    <li class="page-item active" aria-current="page">
+                        <span class="page-link fw-normal">1</span>
+                    </li>
+                {% else %}
+                    <li class="page-item">
+                        <a class="page-link text-body-secondary fw-light" href="{% querystring page=1 %}">
+                            1
+                        </a>
+                    </li>
+                {% endif %}
+
+                {% if page_obj.number > 4 %}
+                    <li class="page-item disabled">
+                        <span class="page-link text-body-tertiary">&hellip;</span>
+                    </li>
+                {% endif %}
+
+                {% for num in page_obj.paginator.page_range %}
+                    {% if num > 1 and num < page_obj.paginator.num_pages %}
+                        {% if page_obj.number <= 2 and num <= 3 or page_obj.number >= page_obj.paginator.num_pages|add:'-1' and num >= page_obj.paginator.num_pages|add:'-2' or page_obj.number > 2 and page_obj.number < page_obj.paginator.num_pages|add:'-1' and num >= page_obj.number|add:'-1' and num <= page_obj.number|add:'1' or page_obj.number == 4 and num == 2 or page_obj.number == page_obj.paginator.num_pages|add:'-3' and num == page_obj.paginator.num_pages|add:'-1' %}
+                            {% if page_obj.number == num %}
+                                <li class="page-item active" aria-current="page">
+                                    <span class="page-link fw-normal">{{ num }}</span>
+                                </li>
+                            {% else %}
+                                <li class="page-item">
+                                    <a class="page-link text-body-secondary fw-light" href="{% querystring page=num %}">
+                                        {{ num }}
+                                    </a>
+                                </li>
+                            {% endif %}
+                        {% endif %}
+                    {% endif %}
+                {% endfor %}
+
+                {% if page_obj.number < page_obj.paginator.num_pages|add:'-3' %}
+                    <li class="page-item disabled">
+                        <span class="page-link text-body-tertiary">&hellip;</span>
+                    </li>
+                {% endif %}
+
+                {% if page_obj.number == page_obj.paginator.num_pages %}
+                    <li class="page-item active" aria-current="page">
+                        <span class="page-link fw-normal">{{ page_obj.paginator.num_pages }}</span>
+                    </li>
+                {% else %}
+                    <li class="page-item">
+                        <a class="page-link text-body-secondary fw-light" href="{% querystring page=page_obj.paginator.num_pages %}">
+                            {{ page_obj.paginator.num_pages }}
+                        </a>
+                    </li>
+                {% endif %}
+            {% endif %}
+
+            {% if page_obj.has_next %}
+                <li class="page-item">
+                    <a class="page-link text-body-secondary" href="{% querystring page=page_obj.next_page_number %}" aria-label="Следующая">
+                        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                    </a>
+                </li>
+            {% else %}
+                <li class="page-item disabled">
+                    <span class="page-link text-body-tertiary" aria-label="Следующая" aria-disabled="true">
+                        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                    </span>
+                </li>
+            {% endif %}
+        </ul>
+    </nav>
+
+    <script>
+    (() => {
+        if (window.paginationSwipeBound) return;
+        window.paginationSwipeBound = true;
+
+        const pagination = document.querySelector('.pagination');
+        if (!pagination) return;
+
+        const prevLink = pagination.querySelector('li:first-child:not(.disabled) a[href]');
+        const nextLink = pagination.querySelector('li:last-child:not(.disabled) a[href]');
+
+        if (!prevLink && !nextLink) return;
+
+        let touchStartX = 0;
+        let touchStartY = 0;
+
+        document.addEventListener('touchstart', (e) => {
+            touchStartX = e.changedTouches[0].screenX;
+            touchStartY = e.changedTouches[0].screenY;
+        }, { passive: true });
+
+        document.addEventListener('touchend', (e) => {
+            if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+
+            const deltaX = e.changedTouches[0].screenX - touchStartX;
+            const deltaY = e.changedTouches[0].screenY - touchStartY;
+
+            if (Math.abs(deltaX) > 80 && Math.abs(deltaX) > Math.abs(deltaY) * 1.5) {
+                if (deltaX < 0 && nextLink) {
+                    window.location.href = nextLink.href;
+                } else if (deltaX > 0 && prevLink) {
+                    window.location.href = prevLink.href;
+                }
+            }
+        }, { passive: true });
+    })();
+    </script>
+{% endif %}

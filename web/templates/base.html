@@ -285,47 +285,6 @@
     })();
 </script>
 
-<script>
-(() => {
-    // Ищем стандартный Bootstrap-блок пагинации на странице
-    const pagination = document.querySelector('.pagination');
-    if (!pagination) return;
-
-    // В Bootstrap первая и последняя кнопки — это всегда "Назад" и "Вперед"
-    const prevLink = pagination.querySelector('li:first-child:not(.disabled) a[href]');
-    const nextLink = pagination.querySelector('li:last-child:not(.disabled) a[href]');
-
-    if (!prevLink && !nextLink) return;
-
-    let touchStartX = 0;
-    let touchStartY = 0;
-
-    document.addEventListener('touchstart', (e) => {
-        touchStartX = e.changedTouches[0].screenX;
-        touchStartY = e.changedTouches[0].screenY;
-    }, { passive: true });
-
-    document.addEventListener('touchend', (e) => {
-        // Не мешаем вводу текста в полях и формах
-        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
-
-        const deltaX = e.changedTouches[0].screenX - touchStartX;
-        const deltaY = e.changedTouches[0].screenY - touchStartY;
-
-        // Минимальная длина свайпа (80px) и защита от случайного срабатывания при вертикальном скролле
-        if (Math.abs(deltaX) > 80 && Math.abs(deltaX) > Math.abs(deltaY) * 1.5) {
-            if (deltaX < 0 && nextLink) {
-                // Свайп влево -> следующая страница
-                window.location.href = nextLink.href;
-            } else if (deltaX > 0 && prevLink) {
-                // Свайп вправо -> предыдущая страница
-                window.location.href = prevLink.href;
-            }
-        }
-    }, { passive: true });
-})();
-</script>
-
 {% block extra_js %}{% endblock %}
 </body>
 </html>

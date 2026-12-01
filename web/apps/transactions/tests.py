@@ -124,7 +124,7 @@ class TransactionViewsTests(TestCase):
     def test_transaction_list_search_is_case_insensitive_and_preserves_query(self):
         matching_transactions = [
             self.create_transaction(self.user)
-            for _ in range(6)
+            for _ in range(11)
         ]
         other_item = Item.objects.create(
             item_type=self.item_type,
@@ -136,12 +136,16 @@ class TransactionViewsTests(TestCase):
 
         response = self.client.get(
             reverse('transactions:transaction_list'),
-            {'q': 'тЕСТОВАЯ', 'page': '2'},
+            {
+                'q': 'тЕСТОВАЯ',
+                'page': '2',
+                'custom_filter': 'active',
+            },
         )
 
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.context['is_paginated'])
-        self.assertEqual(response.context['paginator'].count, 6)
+        self.assertEqual(response.context['paginator'].count, 11)
         self.assertEqual(
             response.context['list_query_prefix'],
             f'{urlencode({"q": "тЕСТОВАЯ"})}&',
@@ -153,6 +157,22 @@ class TransactionViewsTests(TestCase):
         self.assertContains(response, 'collapseTransactionSearch')
         self.assertContains(response, 'name="q"')
         self.assertContains(response, 'value="тЕСТОВАЯ"')
+        self.assertContains(
+            response,
+            f'href="?{urlencode({"q": "тЕСТОВАЯ"})}&amp;page=1'
+            '&amp;custom_filter=active"',
+        )
+        self.assertContains(
+            response,
+            f'href="?{urlencode({"q": "тЕСТОВАЯ"})}&amp;page='
+            f'{response.context["paginator"].num_pages}'
+            '&amp;custom_filter=active"',
+        )
+        self.assertContains(
+            response,
+            f'href="?{urlencode({"q": "тЕСТОВАЯ"})}&amp;page=3'
+            '&amp;custom_filter=active"',
+        )
         listed_transaction = response.context['transactions'][0]
         self.assertContains(
             response,
