@@ -5,7 +5,7 @@ from directory.models import Item, ItemType
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import transaction as db_transaction
+from django.db import connection, transaction as db_transaction
 from django.db.models import Exists, F, Max, OuterRef, Prefetch, Q
 from django.db.models.functions import TruncDate
 from django.http import HttpResponseBadRequest, HttpResponseNotFound
@@ -568,13 +568,30 @@ class TransactionListView(PermissionRequiredMixin, ListView):
                 queryset = queryset.filter(
                     item__item_type__is_product_group=True,
                 )
-            if self.request.user.has_perm('transactions.verify_transaction'):
-                return queryset.order_by('-created_at')
-        if (not self.request.user.has_perm('transactions.view_all_transactions')):
+        if (
+            not (
+                self.is_verification_review
+                and self.request.user.has_perm('transactions.verify_transaction')
+            )
+            and not self.request.user.has_perm('transactions.view_all_transactions')
+        ):
             queryset = queryset.filter(cashier=self.request.user)
+
+        if self.search_query:
+            if connection.vendor == 'sqlite':
+                normalized_query = self.search_query.casefold()
+                matching_item_ids = [
+                    item_id
+                    for item_id, name in Item.objects.values_list('pk', 'name').iterator()
+                    if normalized_query in name.casefold()
+                ]
+                queryset = queryset.filter(item_id__in=matching_item_ids)
+            else:
+                queryset = queryset.filter(item__name__icontains=self.search_query)
         return queryset.order_by('-created_at')
 
     def get(self, request, *args, **kwargs):
+        self.search_query = request.GET.get('q', '').strip()
         self.is_verification_review = request.GET.get('unverified') == '1'
         if self.is_verification_review:
             if not (
@@ -596,11 +613,20 @@ class TransactionListView(PermissionRequiredMixin, ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['is_verification_review'] = self.is_verification_review
+        context['search_query'] = self.search_query
+        review_query = {}
         if self.is_verification_review:
             context['date_from'] = self.date_from
             context['date_to'] = self.date_to
             context['period_preset'] = get_review_preset(self.request)
             context['report_handle'] = self.report_handle
+            review_query = {
+                'unverified': '1',
+                'date_from': self.date_from.isoformat(),
+                'date_to': self.date_to.isoformat(),
+                'preset': context['period_preset'],
+                'report_handle': self.report_handle,
+            }
             context['can_proceed_report'] = (
                 self.request.user.has_perm('transactions.verify_transaction')
                 and self.request.user.has_perm('reports.add_report')
@@ -627,6 +653,19 @@ class TransactionListView(PermissionRequiredMixin, ListView):
                     'report_handle': context['report_handle'],
                 })}"
             )
+        list_query = dict(review_query)
+        if self.search_query:
+            list_query['q'] = self.search_query
+        encoded_list_query = urlencode(list_query)
+        context['list_query_prefix'] = (
+            f'{encoded_list_query}&' if encoded_list_query else ''
+        )
+        reset_search_query = urlencode(review_query)
+        context['reset_search_url'] = (
+            f"{reverse('transactions:transaction_list')}?{reset_search_query}"
+            if reset_search_query
+            else reverse('transactions:transaction_list')
+        )
         return context
 
 class TransactionManageView(TemplateView):
@@ -661,29 +700,32 @@ class TransactionManageView(TemplateView):
         query = self.get_review_query(request)
         if query:
             return f"{reverse('transactions:transaction_list')}?{query}"
-        page = request.GET.get('page')
-        if page and page.isdecimal() and len(page) <= 9:
-            return f"{reverse('transactions:transaction_list')}?{urlencode({'page': page})}"
         return reverse('transactions:transaction_list')
 
     def get_review_query(self, request):
-        if request.GET.get('unverified') != '1':
-            return ''
-        date_from = parse_date(request.GET.get('date_from', ''))
-        date_to = parse_date(request.GET.get('date_to', ''))
-        if date_from is None or date_to is None or date_from > date_to:
-            return ''
-        query = {
-            'unverified': '1',
-            'date_from': date_from.isoformat(),
-            'date_to': date_to.isoformat(),
-            'preset': get_review_preset(request),
-            'report_handle': get_review_report_handle(request),
-        }
+        query = {}
+        if request.GET.get('unverified') == '1':
+            date_from = parse_date(request.GET.get('date_from', ''))
+            date_to = parse_date(request.GET.get('date_to', ''))
+            if (
+                date_from is not None
+                and date_to is not None
+                and date_from <= date_to
+            ):
+                query.update({
+                    'unverified': '1',
+                    'date_from': date_from.isoformat(),
+                    'date_to': date_to.isoformat(),
+                    'preset': get_review_preset(request),
+                    'report_handle': get_review_report_handle(request),
+                })
+        search_query = request.GET.get('q', '').strip()
+        if search_query:
+            query['q'] = search_query
         page = request.GET.get('page')
         if page and page.isdecimal() and len(page) <= 9:
             query['page'] = page
-        return urlencode(query)
+        return urlencode(query) if query else ''
 
     def can_manage_transaction(self, user):
         return (
@@ -820,10 +862,6 @@ class TransactionManageView(TemplateView):
                 args=[self.transaction.pk],
             )
             review_query = self.get_review_query(request)
-            if not review_query:
-                page = request.GET.get('page')
-                if page and page.isdecimal() and len(page) <= 9:
-                    review_query = urlencode({'page': page})
             incoming_document_id = self.get_incoming_document_id(request)
             if incoming_document_id is not None:
                 incoming_query = urlencode({

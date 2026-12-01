@@ -1,5 +1,6 @@
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from urllib.parse import urlencode
 
 from directory.models import Item, ItemType
 from django.contrib.auth import get_user_model
@@ -119,6 +120,130 @@ class TransactionViewsTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, str(own_transaction.item.name))
         self.assertNotContains(response, str(other_transaction.cashier.username))
+
+    def test_transaction_list_search_is_case_insensitive_and_preserves_query(self):
+        matching_transactions = [
+            self.create_transaction(self.user)
+            for _ in range(6)
+        ]
+        other_item = Item.objects.create(
+            item_type=self.item_type,
+            name='Другая позиция',
+            handle='other-search-item',
+            price=Decimal('12.50'),
+        )
+        self.create_transaction(self.user, item=other_item)
+
+        response = self.client.get(
+            reverse('transactions:transaction_list'),
+            {'q': 'тЕСТОВАЯ', 'page': '2'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context['is_paginated'])
+        self.assertEqual(response.context['paginator'].count, 6)
+        self.assertEqual(
+            response.context['list_query_prefix'],
+            f'{urlencode({"q": "тЕСТОВАЯ"})}&',
+        )
+        self.assertEqual(
+            response.context['reset_search_url'],
+            reverse('transactions:transaction_list'),
+        )
+        self.assertContains(response, 'collapseTransactionSearch')
+        self.assertContains(response, 'name="q"')
+        self.assertContains(response, 'value="тЕСТОВАЯ"')
+        listed_transaction = response.context['transactions'][0]
+        self.assertContains(
+            response,
+            f'href="{reverse("transactions:transaction_manage", args=[listed_transaction.pk])}?'
+            f'{urlencode({"q": "тЕСТОВАЯ"})}&amp;page=2"',
+        )
+        empty_response = self.client.get(
+            reverse('transactions:transaction_list'),
+            {'q': 'Несуществующая позиция'},
+        )
+        self.assertContains(empty_response, 'По вашему запросу ничего не найдено')
+
+        self.grant_permission(self.user, 'change_transaction')
+        manage_url = reverse(
+            'transactions:transaction_manage',
+            args=[matching_transactions[0].pk],
+        )
+        save_response = self.client.post(
+            f'{manage_url}?q=%D1%82%D0%95%D0%A1%D0%A2%D0%9E%D0%92%D0%90%D0%AF&page=2',
+            {'action': 'save', 'price': '12.50', 'quantity': '1'},
+        )
+        self.assertRedirects(
+            save_response,
+            f'{reverse("transactions:transaction_list")}?'
+            f'{urlencode({"q": "тЕСТОВАЯ", "page": "2"})}',
+            fetch_redirect_response=False,
+        )
+
+    def test_verification_search_query_survives_save_and_toggle(self):
+        self.grant_permission(self.user, 'verify_transaction')
+        self.grant_permission(self.user, 'change_transaction')
+        transaction = self.create_transaction(self.user)
+        transaction.created_at = timezone.make_aware(datetime(2025, 1, 2, 12))
+        transaction.save(update_fields=['created_at'])
+        review_params = {
+            'unverified': '1',
+            'date_from': '2025-01-02',
+            'date_to': '2025-01-02',
+            'preset': 'last-week',
+            'report_handle': 'cash-report',
+            'q': 'ТЕСТОВАЯ',
+            'page': '1',
+        }
+        review_filter_params = {
+            key: value
+            for key, value in review_params.items()
+            if key not in ('q', 'page')
+        }
+        review_list_params = {
+            **review_filter_params,
+            'q': review_params['q'],
+        }
+        review_list_response = self.client.get(
+            reverse('transactions:transaction_list'),
+            review_list_params,
+        )
+        self.assertEqual(review_list_response.status_code, 200)
+        self.assertEqual(
+            review_list_response.context['reset_search_url'],
+            f'{reverse("transactions:transaction_list")}?'
+            f'{urlencode(review_filter_params)}',
+        )
+        review_query = urlencode(review_params)
+        manage_url = reverse(
+            'transactions:transaction_manage',
+            args=[transaction.pk],
+        )
+
+        response = self.client.post(
+            f'{manage_url}?{review_query}',
+            {
+                'action': 'save_and_verify',
+                'price': '12.50',
+                'quantity': '1',
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            f'{reverse("transactions:transaction_list")}?{review_query}',
+            fetch_redirect_response=False,
+        )
+        toggle_response = self.client.post(
+            f'{manage_url}?{review_query}',
+            {'action': 'toggle_verification'},
+        )
+        self.assertRedirects(
+            toggle_response,
+            f'{manage_url}?{review_query}',
+            fetch_redirect_response=False,
+        )
 
     def test_user_with_view_all_permission_sees_other_cashiers_transactions(self):
         self.grant_permission(self.user, 'view_all_transactions')

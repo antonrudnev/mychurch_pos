@@ -6,22 +6,68 @@
 <div class="row justify-content-center px-3 mt-4">
     <div class="col-12" style="max-width: 800px;">
         <div class="text-center border-bottom pb-4 mb-4">
-            <h1 class="fw-normal h3 m-0">
-                {% if is_verification_review %}
-                    Проверьте эти транзакции
-                {% elif perms.transactions.view_all_transactions %}
-                    Все транзакции
-                {% else %}
-                    Мои транзакции
-                {% endif %}
+            <h1 class="fw-normal h3 m-0 d-inline-flex align-items-center justify-content-center gap-2">
+                <span>
+                    {% if is_verification_review %}
+                        Проверьте эти транзакции
+                    {% elif perms.transactions.view_all_transactions %}
+                        Все транзакции
+                    {% else %}
+                        Мои транзакции
+                    {% endif %}
+                </span>
+                <button type="button"
+                        class="btn btn-sm btn-outline-secondary border-0 {% if search_query %}text-primary{% else %}text-body-secondary{% endif %} p-1 lh-1"
+                        data-bs-toggle="collapse"
+                        data-bs-target="#collapseTransactionSearch"
+                        aria-expanded="{% if search_query %}true{% else %}false{% endif %}"
+                        aria-controls="collapseTransactionSearch"
+                        title="Поиск по названию"
+                        aria-label="Поиск по названию">
+                    <i class="bi bi-search fs-5" aria-hidden="true"></i>
+                </button>
             </h1>
+            <div class="collapse{% if search_query %} show{% endif %}" id="collapseTransactionSearch">
+                <form method="get" class="row g-2 align-items-end pt-3 text-start">
+                    {% if is_verification_review %}
+                        <input type="hidden" name="unverified" value="1">
+                        <input type="hidden" name="date_from" value="{{ date_from|date:'Y-m-d' }}">
+                        <input type="hidden" name="date_to" value="{{ date_to|date:'Y-m-d' }}">
+                        <input type="hidden" name="preset" value="{{ period_preset }}">
+                        <input type="hidden" name="report_handle" value="{{ report_handle }}">
+                    {% endif %}
+                    <div class="col-12 col-sm">
+                        <label for="transaction-search-query" class="form-label small text-body-secondary mb-1">
+                            Название позиции
+                        </label>
+                        <input id="transaction-search-query"
+                               type="search"
+                               name="q"
+                               value="{{ search_query }}"
+                               class="form-control"
+                               placeholder="Введите название...">
+                    </div>
+                    <div class="col-12 col-sm-auto d-grid">
+                        <button type="submit" class="btn btn-outline-primary fw-light text-uppercase">
+                            Применить
+                        </button>
+                    </div>
+                    {% if search_query %}
+                        <div class="col-12 col-sm-auto d-grid">
+                            <a href="{{ reset_search_url }}" class="btn btn-outline-secondary fw-light text-uppercase">
+                                Сбросить
+                            </a>
+                        </div>
+                    {% endif %}
+                </form>
+            </div>
         </div>
 
         {% with badge_cls="badge rounded-pill bg-info-subtle text-info-emphasis fw-normal" %}
             <div class="my-4">
                 {% for transaction in transactions %}
                     {% with scan_title="Создано на основе документа: "|add:transaction.incoming_source.document.original_name %}
-                        <a href="{% url 'transactions:transaction_manage' transaction.id %}?{% if is_verification_review %}unverified=1&amp;date_from={{ date_from|date:'Y-m-d' }}&amp;date_to={{ date_to|date:'Y-m-d' }}&amp;preset={{ period_preset }}&amp;report_handle={{ report_handle }}&amp;{% endif %}page={{ page_obj.number }}"
+                        <a href="{% url 'transactions:transaction_manage' transaction.id %}?{{ list_query_prefix }}page={{ page_obj.number }}"
                            class="link-body-emphasis text-decoration-none">
                             <div class="d-flex flex-column flex-md-row justify-content-between gap-2 py-3">
                                 <div>
@@ -75,7 +121,13 @@
                 {% empty %}
                     <div class="text-center py-5">
                         <p class="fw-light text-uppercase small text-body-secondary mb-0">
-                            {% if is_verification_review %}Неподтверждённые транзакции в системе{% else %}Транзакций пока нет{% endif %}
+                            {% if search_query %}
+                                По вашему запросу ничего не найдено
+                            {% elif is_verification_review %}
+                                Неподтверждённые транзакции в системе
+                            {% else %}
+                                Транзакций пока нет
+                            {% endif %}
                         </p>
                     </div>
                 {% endfor %}
@@ -87,7 +139,7 @@
                 <ul class="pagination pagination-sm justify-content-center m-0 gap-1">
                     <li class="page-item {% if not page_obj.has_previous %}disabled{% endif %}">
                         <a class="page-link {% if page_obj.has_previous %}text-body-secondary{% else %}text-body-tertiary{% endif %}"
-                           href="{% if page_obj.has_previous %}?{% if is_verification_review %}unverified=1&amp;date_from={{ date_from|date:'Y-m-d' }}&amp;date_to={{ date_to|date:'Y-m-d' }}&amp;preset={{ period_preset }}&amp;report_handle={{ report_handle }}&amp;{% endif %}page={{ page_obj.previous_page_number }}{% else %}#{% endif %}"
+                           href="{% if page_obj.has_previous %}?{{ list_query_prefix }}page={{ page_obj.previous_page_number }}{% else %}#{% endif %}"
                            aria-label="Предыдущая" {% if not page_obj.has_previous %}tabindex="-1" aria-disabled="true"{% endif %}>
                             <i class="bi bi-chevron-left" aria-hidden="true"></i>
                         </a>
@@ -101,7 +153,7 @@
                         {% elif num > page_obj.number|add:'-3' and num < page_obj.number|add:'3' %}
                             <li class="page-item">
                                 <a class="page-link text-body-secondary fw-light"
-                                   href="?{% if is_verification_review %}unverified=1&amp;date_from={{ date_from|date:'Y-m-d' }}&amp;date_to={{ date_to|date:'Y-m-d' }}&amp;preset={{ period_preset }}&amp;report_handle={{ report_handle }}&amp;{% endif %}page={{ num }}">
+                                   href="?{{ list_query_prefix }}page={{ num }}">
                                     {{ num }}
                                 </a>
                             </li>
@@ -110,7 +162,7 @@
 
                     <li class="page-item {% if not page_obj.has_next %}disabled{% endif %}">
                         <a class="page-link {% if page_obj.has_next %}text-body-secondary{% else %}text-body-tertiary{% endif %}"
-                           href="{% if page_obj.has_next %}?{% if is_verification_review %}unverified=1&amp;date_from={{ date_from|date:'Y-m-d' }}&amp;date_to={{ date_to|date:'Y-m-d' }}&amp;preset={{ period_preset }}&amp;report_handle={{ report_handle }}&amp;{% endif %}page={{ page_obj.next_page_number }}{% else %}#{% endif %}"
+                           href="{% if page_obj.has_next %}?{{ list_query_prefix }}page={{ page_obj.next_page_number }}{% else %}#{% endif %}"
                            aria-label="Следующая" {% if not page_obj.has_next %}tabindex="-1" aria-disabled="true"{% endif %}>
                             <i class="bi bi-chevron-right" aria-hidden="true"></i>
                         </a>
