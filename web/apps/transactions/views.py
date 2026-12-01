@@ -1,3 +1,4 @@
+from datetime import timedelta
 from urllib.parse import urlencode
 
 from directory.models import Item, ItemType
@@ -10,6 +11,7 @@ from django.db.models.functions import TruncDate
 from django.http import HttpResponseBadRequest, HttpResponseNotFound
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.utils.text import slugify
 from django.views.generic import ListView, TemplateView
@@ -172,6 +174,9 @@ class IncomingDocumentView(IncomingReviewPermissionMixin, TemplateView):
             row.review_reasons = (
                 get_incoming_review_reasons(row) if not row.is_processed else []
             )
+
+        doc_date = timezone.localdate(document.created_at)
+
         context.update({
             'document': document,
             'incoming_rows': rows,
@@ -183,6 +188,8 @@ class IncomingDocumentView(IncomingReviewPermissionMixin, TemplateView):
                 not row.is_processed and row.is_matched for row in rows
             ),
             'pending_rows_count': sum(not row.is_processed for row in rows),
+            'min_report_date': (doc_date - timedelta(days=15)).isoformat(),
+            'max_report_date': (doc_date + timedelta(days=15)).isoformat(),
         })
         return context
 
@@ -206,9 +213,21 @@ class IncomingDocumentView(IncomingReviewPermissionMixin, TemplateView):
                     document_id=document.pk,
                 )
 
+            report_date = form.cleaned_data['report_date']
+            doc_date = timezone.localdate(document.created_at)
+            if abs((report_date - doc_date).days) > 15:
+                messages.error(
+                    request,
+                    'Дата документа не может отличаться от входящей более чем на 15 дней.',
+                )
+                return redirect(
+                    'transactions:incoming_document',
+                    document_id=document.pk,
+                )
+
             updated_count = update_pending_incoming_report_date(
                 document,
-                form.cleaned_data['report_date'],
+                report_date,
             )
             if updated_count:
                 messages.success(
@@ -460,7 +479,7 @@ def get_incoming_review_reasons(incoming_transaction):
     if not checks['item']:
         reasons.append('Товар не найден.')
     if not checks['date']:
-        reasons.append('Дата не указана.')
+        reasons.append('Дата некорректна.')
     raw_counts = incoming_transaction.raw_counts
     if not isinstance(raw_counts, list) or not raw_counts:
         total = (
@@ -484,7 +503,11 @@ def get_incoming_review_reasons(incoming_transaction):
 
 def get_incoming_match_checks(incoming_transaction):
     item_matches = incoming_transaction.item_id is not None
-    date_match = incoming_transaction.report_date is not None
+    doc_date = timezone.localdate(incoming_transaction.document.created_at)
+    date_match = (
+        incoming_transaction.report_date is not None
+        and abs((incoming_transaction.report_date - doc_date).days) <= 15
+    )
     raw_counts_sum = None
     raw_counts = incoming_transaction.raw_counts
     if isinstance(raw_counts, list):

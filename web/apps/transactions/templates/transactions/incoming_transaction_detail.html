@@ -67,7 +67,7 @@
                 <li class="col-12 col-sm-6 d-flex align-items-start gap-2 {% if incoming_transaction.match_checks.date %}text-success{% else %}text-warning-emphasis{% endif %}">
                     <i class="bi {% if incoming_transaction.match_checks.date %}bi-check-circle-fill{% else %}bi-exclamation-circle-fill{% endif %} flex-shrink-0 mt-1" aria-hidden="true"></i>
                     <span>
-                        {% if incoming_transaction.match_checks.date %}Дата корректна{% else %}Дата не указана{% endif %}
+                        {% if incoming_transaction.match_checks.date %}Дата корректна{% else %}Дата некорректна{% endif %}
                     </span>
                 </li>
                 <li class="col-12 col-sm-6 d-flex align-items-start gap-2 {% if incoming_transaction.match_checks.price %}text-success{% else %}text-warning-emphasis{% endif %}">
