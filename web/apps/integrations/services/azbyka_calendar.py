@@ -30,7 +30,7 @@ TEXT_TYPE_TITLES: dict[int, str] = {
     11: "Аудиокниги и фильмы",
     12: "Основы православия",
 }
-ALLOWED_TEXT_TYPES: frozenset[int] = frozenset({1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12})
+ALLOWED_TEXT_TYPES: frozenset[int] = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12})
 
 
 def _base_url() -> str:
@@ -100,7 +100,7 @@ def _pick_daily_text(texts: list[dict[str, Any]]) -> dict[str, str] | None:
 
     for meta in candidates:
         data = _api_get(f"/api-v2/additional-calendar-texts/{meta['id']}") or {}
-        if clean := _clean_html(data.get("text") or ""):
+        if (clean := _clean_html(data.get("text") or "")) and any(c.isalpha() for c in clean):
             title = (data.get("title") or meta.get("title") or TEXT_TYPE_TITLES.get(meta["type"], "Слово дня")).strip()
             return {"title": title, "text": clean}
     return None
