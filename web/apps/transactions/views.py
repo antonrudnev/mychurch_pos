@@ -542,7 +542,7 @@ class TransactionListView(PermissionRequiredMixin, ListView):
             'item',
             'item__item_type',
             'cashier',
-            'incoming_source',
+            'incoming_source__document',
         )
         if getattr(self, 'is_verification_review', False):
             queryset = queryset.filter(
@@ -567,12 +567,18 @@ class TransactionListView(PermissionRequiredMixin, ListView):
         if self.search_query:
             if connection.vendor == 'sqlite':
                 normalized_query = self.search_query.casefold()
-                matching_item_ids = [
-                    item_id
-                    for item_id, name in Item.objects.values_list('pk', 'name').iterator()
-                    if normalized_query in name.casefold()
-                ]
-                queryset = queryset.filter(item_id__in=matching_item_ids)
+                connection.ensure_connection()
+                connection.connection.create_function(
+                    'unicode_casefold',
+                    1,
+                    str.casefold,
+                )
+                queryset = queryset.alias(
+                    casefolded_item_name=Func(
+                        F('item__name'),
+                        function='unicode_casefold',
+                    )
+                ).filter(casefolded_item_name__contains=normalized_query)
             else:
                 queryset = queryset.filter(item__name__icontains=self.search_query)
         return queryset.order_by('-created_at')
@@ -733,6 +739,7 @@ class TransactionManageView(TemplateView):
                 'item__item_type',
                 'cashier',
                 'verified_by',
+                'incoming_source__document',
             ).get(pk=kwargs['transaction_id'])
         except Transaction.DoesNotExist:
             return HttpResponseNotFound()
