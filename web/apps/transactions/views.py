@@ -1028,7 +1028,7 @@ class NewOpenListItemView(PermissionRequiredMixin, TemplateView):
                 item=item,
                 price=price,
                 cashier=request.user,
-                is_verified = bool(self.request.user.has_perm('transactions.verify'))
+                is_verified = bool(self.request.user.has_perm('transactions.verify_transaction'))
             )
 
         messages.success(request, 'Транзакция успешно создана.')
@@ -1131,7 +1131,7 @@ class NewProductTransactionView(PermissionRequiredMixin, TemplateView):
                 price=form.cleaned_data['price'],
                 quantity=form.cleaned_data['quantity'],
                 cashier=request.user,
-                is_verified = bool(self.request.user.has_perm('transactions.verify'))
+                is_verified = bool(self.request.user.has_perm('transactions.verify_transaction'))
             )
 
         messages.success(request, 'Транзакция успешно создана.')
