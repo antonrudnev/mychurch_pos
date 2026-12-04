@@ -185,8 +185,8 @@ class IncomingTransaction(models.Model):
     objects = TransactionManager()
 
     class Meta:
-        verbose_name = "Входящая транзакция"
-        verbose_name_plural = "Входящие транзакции"
+        verbose_name = "Входящая запись"
+        verbose_name_plural = "Входящие записи"
         ordering = ("document", "row_number")
 
     @property
