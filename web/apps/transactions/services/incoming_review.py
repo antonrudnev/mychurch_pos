@@ -11,25 +11,30 @@ def _create_transaction(incoming_transaction, user):
     if incoming_transaction.is_deleted or incoming_transaction.transaction_id:
         raise ValidationError('Эта входящая строка уже обработана или удалена.')
 
-    created_at = (
-        timezone.make_aware(
-            datetime.combine(incoming_transaction.report_date, time(hour=12))
+    now = timezone.now()
+    today = timezone.localdate(now)
+    report_date = incoming_transaction.report_date
+
+    if not report_date or report_date == today:
+        created_at = now
+    else:
+        local_upload_time = timezone.localtime(
+            incoming_transaction.document.created_at
+        ).time()
+        created_at = timezone.make_aware(
+            datetime.combine(report_date, local_upload_time)
         )
-        if incoming_transaction.report_date
-        else timezone.now()
-    )
+
+    is_verified = user.has_perm('transactions.verify_transaction')
+
     transaction_record = Transaction(
         item=incoming_transaction.item,
         price=incoming_transaction.price,
         quantity=incoming_transaction.quantity,
         cashier=user,
         created_at=created_at,
-    )
-
-    transaction_record.cashier = user
-    transaction_record.is_verified = user.has_perm('transactions.verify_transaction')
-    transaction_record.verified_by = (
-        user if transaction_record.is_verified else None
+        is_verified=is_verified,
+        verified_by=user if is_verified else None,
     )
     transaction_record.save()
 
