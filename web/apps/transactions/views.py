@@ -6,7 +6,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection, transaction as db_transaction
-from django.db.models import Exists, F, Max, OuterRef, Prefetch, Q
+from django.db.models import Exists, F, Func, Max, OuterRef, Prefetch, Q
 from django.db.models.functions import TruncDate
 from django.http import HttpResponseBadRequest, HttpResponseNotFound
 from django.shortcuts import get_object_or_404, redirect, render
@@ -73,14 +73,14 @@ class TransactionHomeView(PermissionRequiredMixin, TemplateView):
                 'transactions.view_transaction',
                 'transactions.add_transaction',
                 'transactions.verify_transaction',
+                'transactions.view_incomingtransaction',
             )
         )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        if (
-            self.request.user.has_perm('transactions.add_transaction')
-            or self.request.user.has_perm('transactions.verify_transaction')
+        if self.request.user.has_perm(
+            'transactions.view_incomingtransaction'
         ):
             pending = IncomingTransaction.objects.filter(transaction__isnull=True)
             context['incoming_transactions_count'] = pending.count()
@@ -110,7 +110,9 @@ class IncomingDocumentsView(IncomingReviewPermissionMixin, ListView):
 
     def get_queryset(self):
         active_rows = IncomingTransaction.objects.filter(is_deleted=False)
-        pending_rows = active_rows.filter(transaction__isnull=True).select_related('item')
+        pending_rows = active_rows.filter(
+            transaction__isnull=True
+        ).select_related('item', 'document')
         return (
             IncomingDocument.objects.filter(
                 incoming_transactions__is_deleted=False,
@@ -164,7 +166,13 @@ class IncomingDocumentView(IncomingReviewPermissionMixin, TemplateView):
         document = self.get_document()
         rows = list(
             document.incoming_transactions.filter(is_deleted=False)
-            .select_related('item', 'item__item_type', 'transaction')
+            .select_related('item', 'item__item_type')
+            .prefetch_related(
+                Prefetch(
+                    'transaction',
+                    queryset=Transaction.objects.all_with_deleted(),
+                )
+            )
             .order_by('row_number')
         )
         for row in rows:
@@ -244,6 +252,10 @@ class IncomingDocumentView(IncomingReviewPermissionMixin, TemplateView):
                 document_id=document.pk,
             )
         if action == 'delete_all':
+            if not request.user.has_perm(
+                'transactions.delete_incomingtransaction'
+            ):
+                raise PermissionDenied
             deleted_count = delete_pending_incoming_for_document(document)
             messages.success(
                 request,
@@ -251,6 +263,8 @@ class IncomingDocumentView(IncomingReviewPermissionMixin, TemplateView):
             )
             return redirect('transactions:incoming_documents')
         if action != 'add_matched':
+            raise PermissionDenied
+        if not request.user.has_perm('transactions.add_transaction'):
             raise PermissionDenied
         try:
             created = create_transactions_for_matched_incoming(
@@ -502,34 +516,7 @@ def get_incoming_review_reasons(incoming_transaction):
 
 
 def get_incoming_match_checks(incoming_transaction):
-    item_matches = incoming_transaction.item_id is not None
-    doc_date = timezone.localdate(incoming_transaction.document.created_at)
-    date_match = (
-        incoming_transaction.report_date is not None
-        and abs((incoming_transaction.report_date - doc_date).days) <= 15
-    )
-    raw_counts_sum = None
-    raw_counts = incoming_transaction.raw_counts
-    if isinstance(raw_counts, list):
-        try:
-            raw_counts_sum = sum(int(value) for value in raw_counts)
-        except (OverflowError, TypeError, ValueError):
-            raw_counts_sum = None
-    counts_match = (
-        bool(raw_counts)
-        and raw_counts_sum is not None
-        and raw_counts_sum == incoming_transaction.quantity
-    )
-    return {
-        'item': item_matches,
-        'date': date_match,
-        'counts': counts_match,
-        'raw_counts_sum': raw_counts_sum,
-        'price': (
-            item_matches
-            and incoming_transaction.item.price == incoming_transaction.price
-        ),
-    }
+    return incoming_transaction.get_match_checks()
 
 class TransactionListView(PermissionRequiredMixin, ListView):
     model = Transaction
@@ -1024,11 +1011,13 @@ class NewOpenListItemView(PermissionRequiredMixin, TemplateView):
                 item.is_active = True
                 item.save(update_fields=['price', 'is_active'])
 
+            is_verified = request.user.has_perm('transactions.verify_transaction')
             Transaction.objects.create(
                 item=item,
                 price=price,
                 cashier=request.user,
-                is_verified = bool(self.request.user.has_perm('transactions.verify_transaction'))
+                is_verified=is_verified,
+                verified_by=request.user if is_verified else None,
             )
 
         messages.success(request, 'Транзакция успешно создана.')
@@ -1092,15 +1081,25 @@ class NewProductTransactionView(PermissionRequiredMixin, TemplateView):
 
         with db_transaction.atomic():
             name = form.cleaned_data['name'].strip()
-            normalized_name = name.casefold()
-            item = next(
-                (
-                    candidate
-                    for candidate in Item.objects.only('id', 'name', 'item_type_id').iterator()
-                    if candidate.name.casefold() == normalized_name
-                ),
-                None,
-            )
+            item = Item.objects.filter(name__iexact=name).first()
+            if item is None and connection.vendor == 'sqlite':
+                normalized_name = name.casefold()
+                connection.ensure_connection()
+                connection.connection.create_function(
+                    'unicode_casefold',
+                    1,
+                    str.casefold,
+                )
+                item = (
+                    Item.objects.alias(
+                        casefolded_name=Func(
+                            F('name'),
+                            function='unicode_casefold',
+                        )
+                    )
+                    .filter(casefolded_name=normalized_name)
+                    .first()
+                )
             if item is None:
                 item_type_handle = 'product-other'
                 item_type = ItemType.objects.filter(handle__iexact=item_type_handle).first()
@@ -1126,12 +1125,14 @@ class NewProductTransactionView(PermissionRequiredMixin, TemplateView):
                 item.is_active = True
                 item.save(update_fields=['is_active'])
 
+            is_verified = request.user.has_perm('transactions.verify_transaction')
             Transaction.objects.create(
                 item=item,
                 price=form.cleaned_data['price'],
                 quantity=form.cleaned_data['quantity'],
                 cashier=request.user,
-                is_verified = bool(self.request.user.has_perm('transactions.verify_transaction'))
+                is_verified=is_verified,
+                verified_by=request.user if is_verified else None,
             )
 
         messages.success(request, 'Транзакция успешно создана.')

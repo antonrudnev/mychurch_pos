@@ -87,7 +87,11 @@ class Transaction(models.Model):
     @property
     def total_cost(self):
         """Динамический расчет стоимости без сохранения в базу данных"""
-        return self.price * self.quantity if self.price and self.quantity else 0
+        return (
+            self.price * self.quantity
+            if self.price is not None and self.quantity
+            else 0
+        )
 
     def delete_soft(self, *args, **kwargs):
         self.is_deleted = True
@@ -193,36 +197,46 @@ class IncomingTransaction(models.Model):
     def total_cost(self):
         return self.price * self.quantity if self.price is not None and self.quantity else 0
 
+    def get_match_checks(self) -> dict:
+        item_matches = self.item_id is not None
+        doc_date = timezone.localdate(self.document.created_at)
+        date_match = (
+            self.report_date is not None
+            and abs((self.report_date - doc_date).days) <= 15
+        )
+        raw_counts_sum = None
+        raw_counts = self.raw_counts
+        if isinstance(raw_counts, list):
+            try:
+                raw_counts_sum = sum(int(value) for value in raw_counts)
+            except (OverflowError, TypeError, ValueError):
+                raw_counts_sum = None
+        counts_match = (
+            bool(raw_counts)
+            and raw_counts_sum is not None
+            and raw_counts_sum == self.quantity
+        )
+        return {
+            'item': item_matches,
+            'date': date_match,
+            'counts': counts_match,
+            'raw_counts_sum': raw_counts_sum,
+            'price': (
+                item_matches
+                and self.item.price == self.price
+            ),
+        }
+
     @property
     @admin.display(boolean=True, description="Автопроверка")
     def is_matched(self) -> bool:
-        """
-        Проверяет корректность строки по 4 условиям:
-        1. Позиция найдена в справочнике.
-        2. Сумма элементов в raw_counts равна quantity.
-        3. Цена в строке (price) совпадает с актуальной ценой в справочнике.
-        4. Дата документа указана и корректна.
-        """
-        if self.item_id is None or self.item is None:
-            return False
-
-        if not isinstance(self.raw_counts, list) or not self.raw_counts:
-            return False
-
-        try:
-            if sum(int(x) for x in self.raw_counts) != self.quantity:
-                return False
-        except (TypeError, ValueError):
-            return False
-
-        if self.item.price is None or self.price != self.item.price:
-            return False
-
-        if (self.report_date is None
-            or abs((self.report_date - timezone.localdate(self.document.created_at)).days) > 15):
-            return False
-
-        return True
+        checks = self.get_match_checks()
+        return bool(
+            checks['item']
+            and checks['date']
+            and checks['counts']
+            and checks['price']
+        )
 
     @property
     def is_processed(self) -> bool:
@@ -235,6 +249,6 @@ class IncomingTransaction(models.Model):
 
     def __str__(self):
         status = " [Удалено]" if self.is_deleted else (" [Проведено]" if self.is_processed else "")
-        title = self.item.name if self.item else f"[Не найден: {self.raw_name or self.raw_handle}]"
+        title = self.item.name if self.item else f"[Не найден: {self.raw_name or 'без названия'}]"
         return f"Док #{self.document_id} (стр. {self.row_number}) — {title} × {self.quantity} = {self.total_cost} руб.{status}"
 

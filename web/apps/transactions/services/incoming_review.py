@@ -1,4 +1,4 @@
-from datetime import datetime, time
+from datetime import datetime
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -10,6 +10,8 @@ from ..models import IncomingTransaction, Transaction
 def _create_transaction(incoming_transaction, user):
     if incoming_transaction.is_deleted or incoming_transaction.transaction_id:
         raise ValidationError('Эта входящая строка уже обработана или удалена.')
+    if not incoming_transaction.item_id:
+        raise ValidationError('Не выбран товар из справочника.')
 
     now = timezone.now()
     today = timezone.localdate(now)
@@ -48,7 +50,7 @@ def _create_transaction(incoming_transaction, user):
 def create_transaction_for_incoming(incoming_transaction, user):
     locked_incoming = (
         IncomingTransaction.objects.select_for_update()
-        .select_related('item')
+        .select_related('item', 'document')
         .get(pk=incoming_transaction.pk)
     )
     return _create_transaction(locked_incoming, user)
@@ -63,7 +65,7 @@ def create_transactions_for_matched_incoming(document, user):
             is_deleted=False,
             transaction__isnull=True,
         )
-        .select_related('item')
+        .select_related('item', 'document')
         .order_by('row_number')
     )
     created_transactions = []

@@ -391,7 +391,7 @@ class TransactionViewsTests(TestCase):
                 codename='add_report',
             )
         )
-        candle_type, _created = ItemType.objects.get_or_create(
+        candle_type, _ = ItemType.objects.get_or_create(
             handle='candle',
             defaults={'name': 'Свечи для проверки'},
         )
@@ -558,7 +558,7 @@ class TransactionViewsTests(TestCase):
 
         self.assertContains(
             response,
-            f'href="{reverse("transactions:transaction_manage", args=[transaction.id])}"',
+            f'href="{reverse("transactions:transaction_manage", args=[transaction.id])}?page=1"',
         )
 
     def test_manage_page_shows_transaction_details_and_editable_fields(self):
@@ -588,7 +588,11 @@ class TransactionViewsTests(TestCase):
         self.assertContains(response, 'Сумма')
         self.assertRegex(response.content.decode(), r'12[.,]50')
         self.assertContains(response, 'Количество')
-        self.assertContains(response, '<div class="form-control-plaintext fw-bold">1</div>')
+        self.assertContains(
+            response,
+            '<dd class="fw-bold mb-0">1</dd>',
+            html=True,
+        )
         self.assertNotContains(response, 'name="action" value="save"')
         self.assertNotContains(response, 'name="price"')
         self.assertNotContains(response, 'name="quantity"')
@@ -600,7 +604,7 @@ class TransactionViewsTests(TestCase):
 
         self.assertContains(
             response,
-            f'href="{reverse("transactions:transaction_manage", args=[transaction.id])}"',
+            f'href="{reverse("transactions:transaction_manage", args=[transaction.id])}?page=1"',
         )
 
     def test_manage_page_edits_price_and_quantity_with_change_permission(self):
@@ -1034,7 +1038,7 @@ class TransactionViewsTests(TestCase):
             response,
             f"{reverse('transactions:transaction_list')}"
             "?unverified=1&date_from=2025-01-02&date_to=2025-01-03"
-            "&preset=week&page=2",
+            "&preset=week&report_handle=cash-report&page=2",
         )
         transaction.refresh_from_db()
         self.assertTrue(transaction.is_verified)
@@ -1081,7 +1085,7 @@ class TransactionViewsTests(TestCase):
             response,
             f"{reverse('transactions:transaction_manage', args=[transaction.id])}"
             "?unverified=1&date_from=2025-01-02&date_to=2025-01-03"
-            "&preset=week&page=1",
+            "&preset=week&report_handle=cash-report&page=1",
         )
         transaction.refresh_from_db()
         self.assertFalse(transaction.is_verified)
@@ -1177,7 +1181,8 @@ class TransactionViewsTests(TestCase):
         self.grant_permission(self.user, 'verify_transaction')
         transaction = self.create_transaction(self.user)
         transaction.is_verified = True
-        transaction.save(update_fields=['is_verified'])
+        transaction.verified_by = self.user
+        transaction.save(update_fields=['is_verified', 'verified_by'])
 
         response = self.client.get(
             reverse('transactions:transaction_manage', args=[transaction.id])
@@ -1186,7 +1191,11 @@ class TransactionViewsTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, 'name="action" value="save"')
         self.assertNotContains(response, 'name="price"')
-        self.assertContains(response, 'Сумма:')
+        self.assertContains(
+            response,
+            '<dt class="small fw-normal text-body-secondary mb-1">Сумма</dt>',
+            html=True,
+        )
         self.assertRegex(response.content.decode(), r'12[.,]50')
 
     def test_superuser_sees_all_transactions(self):
@@ -1228,7 +1237,11 @@ class TransactionViewsTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, f'>{self.item.name}</p>')
+        self.assertContains(
+            response,
+            f'<p class="text-secondary text-uppercase small fw-light mb-0">{self.item.name}</p>',
+            html=True,
+        )
         self.assertContains(response, f'type="hidden" name="item" value="{self.item.id}"')
         self.assertNotContains(response, 'name="incoming_transaction"')
         self.assertNotContains(response, 'создаётся на основе входящего документа')
@@ -1261,6 +1274,7 @@ class TransactionViewsTests(TestCase):
     def test_open_list_form_creates_item_and_transaction(self):
         self.item_type.is_open_list = True
         self.item_type.save(update_fields=['is_open_list'])
+        self.grant_permission(self.user, 'verify_transaction')
 
         response = self.client.post(
             reverse('transactions:new_open_list_item', args=[self.item_type.id]),
@@ -1274,6 +1288,8 @@ class TransactionViewsTests(TestCase):
         self.assertEqual(transaction.cashier, self.user)
         self.assertEqual(transaction.price, Decimal('7.50'))
         self.assertEqual(transaction.quantity, 1)
+        self.assertTrue(transaction.is_verified)
+        self.assertEqual(transaction.verified_by, self.user)
 
     def test_open_list_form_reuses_existing_item_and_updates_its_price(self):
         self.item_type.is_open_list = True
@@ -1408,7 +1424,11 @@ class TransactionViewsTests(TestCase):
             reverse('transactions:transaction_create', args=[self.item_type.id])
         )
 
-        self.assertContains(response, f'>{self.item_type.name}</p>')
+        self.assertContains(
+            response,
+            f'<p class="text-secondary text-uppercase small fw-light mb-0">{self.item_type.name}</p>',
+            html=True,
+        )
         self.assertContains(response, '<select name="item"')
         self.assertContains(response, f'>{self.item.name}</option>')
         self.assertContains(response, f'>{additional_item.name}</option>')
@@ -1651,6 +1671,7 @@ class TransactionViewsTests(TestCase):
 
     def test_new_product_creates_item_in_others_and_transaction(self):
         self.grant_directory_permission(self.user, 'add_item')
+        self.grant_permission(self.user, 'verify_transaction')
         create_url = reverse('transactions:new_product_transaction')
 
         response = self.client.post(
@@ -1673,6 +1694,8 @@ class TransactionViewsTests(TestCase):
         self.assertEqual(transaction.cashier, self.user)
         self.assertEqual(transaction.price, Decimal('25.50'))
         self.assertEqual(transaction.quantity, 2)
+        self.assertTrue(transaction.is_verified)
+        self.assertEqual(transaction.verified_by, self.user)
 
     def test_new_product_suggestions_filter_and_sort_active_product_group_items(self):
         self.grant_directory_permission(self.user, 'add_item')
@@ -1897,7 +1920,7 @@ class TransactionViewsTests(TestCase):
 
         self.assertContains(
             response,
-            f'<button class="btn btn-outline-secondary w-100 h-100 py-3 d-flex align-items-center justify-content-center fs-5" disabled>\n                            {inactive_type.name}\n                        </button>',
+            f'<button type="button" class="btn w-100 h-100 py-3 d-flex align-items-center justify-content-center fs-5 btn-outline-secondary" disabled>{inactive_type.name}</button>',
             html=True,
         )
         self.assertNotContains(
@@ -1937,11 +1960,19 @@ class TransactionViewsTests(TestCase):
             },
         )
 
-        self.assertRedirects(response, reverse('transactions:transaction_list'))
+        self.assertRedirects(response, reverse('transactions:item_type_select'))
         transaction = Transaction.objects.get()
         self.assertEqual(transaction.cashier, self.user)
         self.assertEqual(transaction.item, self.item)
         self.assertEqual(transaction.total_cost, Decimal('37.50'))
+
+    def test_transaction_total_cost_preserves_zero_price_decimal(self):
+        transaction = self.create_transaction(self.user)
+        transaction.price = Decimal('0.00')
+        transaction.quantity = 3
+
+        self.assertEqual(transaction.total_cost, Decimal('0.00'))
+        self.assertIsInstance(transaction.total_cost, Decimal)
 
     def test_inactive_items_cannot_be_selected_for_new_transactions(self):
         self.item.is_active = False
@@ -1974,7 +2005,7 @@ class TransactionViewsTests(TestCase):
             {'item': self.item.id, 'quantity': 1},
         )
 
-        self.assertRedirects(response, reverse('transactions:transaction_list'))
+        self.assertRedirects(response, reverse('transactions:item_type_select'))
         transaction = Transaction.objects.get()
         self.assertEqual(transaction.price, Decimal('0.00'))
 
@@ -2051,7 +2082,7 @@ class TransactionViewsTests(TestCase):
             },
         )
 
-        self.assertRedirects(response, reverse('transactions:transaction_list'))
+        self.assertRedirects(response, reverse('transactions:item_type_select'))
         self.assertEqual(Transaction.objects.get().price, Decimal('12.50'))
 
     def test_fixed_item_price_is_displayed_as_text(self):
@@ -2061,7 +2092,10 @@ class TransactionViewsTests(TestCase):
 
         self.assertContains(response, 'id="price-display"')
         self.assertContains(response, 'priceInput.hidden = true;')
-        self.assertContains(response, 'priceDisplay.textContent = itemPrice;')
+        self.assertContains(
+            response,
+            'priceDisplay.textContent = `${itemPrice} ₽`;',
+        )
 
     def test_zero_price_item_requires_a_custom_price_greater_than_zero(self):
         self.item.price = Decimal('0.00')
@@ -2093,12 +2127,16 @@ class TransactionViewsTests(TestCase):
             },
         )
 
-        self.assertRedirects(response, reverse('transactions:transaction_list'))
+        self.assertRedirects(response, reverse('transactions:item_type_select'))
         self.assertEqual(Transaction.objects.get().price, Decimal('0.01'))
 
     def test_incoming_documents_list_only_shows_documents_with_pending_active_rows(self):
+        self.grant_permission(self.user, 'view_incomingtransaction')
         pending_document = self.create_incoming_document()
-        pending_row = self.create_incoming_transaction(pending_document)
+        pending_row = self.create_incoming_transaction(
+            pending_document,
+            report_date=timezone.localdate(pending_document.created_at),
+        )
         processed_document = IncomingDocument.objects.create(
             document_type=DocumentType.CANDLE_REPORT,
             dropbox_file_id='processed-test-file',
@@ -2132,6 +2170,7 @@ class TransactionViewsTests(TestCase):
         self.assertIsNone(pending_row.transaction_id)
 
     def test_incoming_documents_list_uses_archive_style_and_conflict_badge(self):
+        self.grant_permission(self.user, 'view_incomingtransaction')
         document = self.create_incoming_document()
         self.create_incoming_transaction(
             document,
@@ -2143,19 +2182,21 @@ class TransactionViewsTests(TestCase):
 
         self.assertContains(
             response,
-            f'href="{reverse("transactions:incoming_document", args=[document.pk])}" class="report-title-link"',
+            f'href="{reverse("transactions:incoming_document", args=[document.pk])}" '
+            'class="link-body-emphasis text-decoration-none"',
         )
         self.assertContains(
             response,
-            '<span class="badge bg-warning-subtle text-warning-emphasis">',
+            '<span class="badge bg-warning-subtle text-warning-emphasis fw-medium">',
         )
         self.assertContains(response, 'bi-box-seam text-success')
-        self.assertContains(response, '.text-secondary-soft')
+        self.assertContains(response, 'text-body-secondary mb-1 fs-6 fw-light')
         self.assertNotContains(response, 'class="card')
         self.assertNotContains(response, 'Открыть')
 
     def test_incoming_document_bulk_add_creates_only_matched_rows_and_links_them(self):
         self.grant_permission(self.user, 'view_incomingtransaction')
+        self.grant_permission(self.user, 'add_transaction')
         self.grant_permission(self.user, 'verify_transaction')
         document = self.create_incoming_document()
         matched = self.create_incoming_transaction(
@@ -2163,7 +2204,7 @@ class TransactionViewsTests(TestCase):
             raw_counts=[1, 2],
             quantity=3,
             row_number=1,
-            report_date=date(2025, 3, 4),
+            report_date=timezone.localdate(document.created_at),
         )
         needs_review = self.create_incoming_transaction(
             document,
@@ -2195,9 +2236,13 @@ class TransactionViewsTests(TestCase):
 
     def test_incoming_document_bulk_add_redirects_when_no_pending_rows_remain(self):
         self.grant_permission(self.user, 'view_incomingtransaction')
+        self.grant_permission(self.user, 'add_transaction')
         self.grant_permission(self.user, 'verify_transaction')
         document = self.create_incoming_document()
-        incoming = self.create_incoming_transaction(document)
+        incoming = self.create_incoming_transaction(
+            document,
+            report_date=timezone.localdate(document.created_at),
+        )
 
         response = self.client.post(
             reverse('transactions:incoming_document', args=[document.pk]),
@@ -2214,6 +2259,7 @@ class TransactionViewsTests(TestCase):
         pending = self.create_incoming_transaction(
             document,
             row_number=1,
+            report_date=timezone.localdate(document.created_at),
         )
         processed = self.create_incoming_transaction(
             document,
@@ -2264,10 +2310,21 @@ class TransactionViewsTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(
             response,
-            '<i class="bi bi-check-circle-fill text-danger fs-6 ms-1" '
+            '<i class="bi bi-x-circle-fill text-danger fs-6 ms-2" '
             'title="Связанная транзакция удалена"',
         )
         self.assertTrue(response.context['incoming_rows'][0].is_transaction_deleted)
+
+    def test_incoming_transaction_str_uses_fallback_for_empty_raw_name(self):
+        document = self.create_incoming_document()
+        incoming = self.create_incoming_transaction(
+            document,
+            item=None,
+            use_default_item=False,
+            raw_name='',
+        )
+
+        self.assertIn('[Не найден: без названия]', str(incoming))
 
     def test_deleted_transaction_requires_incoming_document_context_to_view(self):
         transaction = self.create_transaction(self.user)
@@ -2330,6 +2387,7 @@ class TransactionViewsTests(TestCase):
 
     def test_incoming_document_delete_all_soft_deletes_only_unprocessed_rows(self):
         self.grant_permission(self.user, 'view_incomingtransaction')
+        self.grant_permission(self.user, 'delete_incomingtransaction')
         document = self.create_incoming_document()
         pending = self.create_incoming_transaction(document, row_number=1)
         processed = self.create_incoming_transaction(document, row_number=2)
@@ -2361,6 +2419,42 @@ class TransactionViewsTests(TestCase):
                 for message in response.wsgi_request._messages
             )
         )
+
+    def test_incoming_document_delete_all_requires_delete_permission(self):
+        self.grant_permission(self.user, 'view_incomingtransaction')
+        document = self.create_incoming_document()
+        incoming = self.create_incoming_transaction(document)
+
+        response = self.client.post(
+            reverse('transactions:incoming_document', args=[document.pk]),
+            {'action': 'delete_all'},
+        )
+
+        self.assertEqual(response.status_code, 403)
+        incoming.refresh_from_db()
+        self.assertFalse(incoming.is_deleted)
+
+    def test_incoming_document_add_matched_requires_add_transaction_permission(self):
+        reviewer = get_user_model().objects.create_user(
+            username='reviewer-without-add-permission',
+            password='test-password',
+        )
+        self.grant_permission(reviewer, 'view_incomingtransaction')
+        document = self.create_incoming_document()
+        incoming = self.create_incoming_transaction(
+            document,
+            report_date=timezone.localdate(document.created_at),
+        )
+        self.client.force_login(reviewer)
+
+        response = self.client.post(
+            reverse('transactions:incoming_document', args=[document.pk]),
+            {'action': 'add_matched'},
+        )
+
+        self.assertEqual(response.status_code, 403)
+        incoming.refresh_from_db()
+        self.assertIsNone(incoming.transaction_id)
 
     def test_report_date_form_and_update_require_change_permission(self):
         self.grant_permission(self.user, 'view_incomingtransaction')
@@ -2404,6 +2498,7 @@ class TransactionViewsTests(TestCase):
         self.grant_permission(self.user, 'view_incomingtransaction')
         self.grant_permission(self.user, 'change_incomingtransaction')
         document = self.create_incoming_document()
+        report_date = timezone.localdate(document.created_at)
         pending = self.create_incoming_transaction(
             document,
             report_date=date(2024, 1, 1),
@@ -2433,7 +2528,7 @@ class TransactionViewsTests(TestCase):
             url,
             {
                 'action': 'update_report_date',
-                'report_date': '2025-03-04',
+                'report_date': report_date.isoformat(),
             },
         )
 
@@ -2441,7 +2536,7 @@ class TransactionViewsTests(TestCase):
         pending.refresh_from_db()
         processed.refresh_from_db()
         other_pending.refresh_from_db()
-        self.assertEqual(pending.report_date, date(2025, 3, 4))
+        self.assertEqual(pending.report_date, report_date)
         self.assertEqual(processed.report_date, date(2024, 1, 2))
         self.assertEqual(other_pending.report_date, date(2024, 1, 3))
         self.assertTrue(
@@ -2751,7 +2846,7 @@ class TransactionViewsTests(TestCase):
             {
                 'action': 'save',
                 'item': self.item.pk,
-                'report_date': '2025-03-04',
+                'report_date': timezone.localdate(document.created_at).isoformat(),
                 'price': '12.50',
                 'quantity': '2',
             },
@@ -2759,7 +2854,10 @@ class TransactionViewsTests(TestCase):
 
         self.assertRedirects(response, detail_url)
         incoming.refresh_from_db()
-        self.assertEqual(incoming.report_date, date(2025, 3, 4))
+        self.assertEqual(
+            incoming.report_date,
+            timezone.localdate(document.created_at),
+        )
         self.assertEqual(incoming.quantity, 2)
         self.assertTrue(incoming.is_matched)
 
@@ -2877,7 +2975,10 @@ class TransactionViewsTests(TestCase):
         response = self.client.get(detail_url)
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Строка уже проведена в журнал')
+        self.assertContains(
+            response,
+            'Запись уже проведена в журнал. Транзакция №',
+        )
         self.assertContains(response, 'disabled')
         self.assertNotContains(response, 'name="action" value="save"')
         self.assertNotContains(response, 'name="action" value="delete"')
@@ -2904,6 +3005,7 @@ class TransactionViewsTests(TestCase):
         self.assertEqual(incoming.transaction_id, transaction.pk)
 
     def test_home_incoming_documents_button_is_active_only_when_pending_rows_exist(self):
+        self.grant_permission(self.user, 'view_incomingtransaction')
         response = self.client.get(reverse('transactions:home'))
         self.assertContains(response, 'Входящие документы')
         self.assertContains(response, 'disabled')
@@ -2916,7 +3018,43 @@ class TransactionViewsTests(TestCase):
             response,
             f'href="{reverse("transactions:incoming_documents")}"',
         )
-        self.assertContains(response, 'Документов: 1 / строк: 1')
+        self.assertContains(response, 'Документов: 1 / записей: 1')
+
+    def test_home_hides_incoming_counts_without_view_permission(self):
+        self.grant_permission(self.user, 'verify_transaction')
+        document = self.create_incoming_document()
+        self.create_incoming_transaction(document)
+
+        response = self.client.get(reverse('transactions:home'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'Входящие документы')
+        self.assertEqual(response.context['incoming_transactions_count'], 0)
+        self.assertEqual(response.context['incoming_documents_count'], 0)
+
+    def test_incoming_view_permission_alone_grants_home_access_and_counts(self):
+        document = self.create_incoming_document()
+        self.create_incoming_transaction(document)
+        reviewer = get_user_model().objects.create_user(
+            username='incoming-reviewer',
+            password='test-password',
+        )
+        self.grant_permission(reviewer, 'view_incomingtransaction')
+        self.client.force_login(reviewer)
+
+        response = self.client.get(reverse('transactions:home'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(reviewer.has_perm('transactions.view_transaction'))
+        self.assertFalse(reviewer.has_perm('transactions.add_transaction'))
+        self.assertFalse(reviewer.has_perm('transactions.verify_transaction'))
+        self.assertContains(
+            response,
+            f'href="{reverse("transactions:incoming_documents")}"',
+        )
+        self.assertContains(response, 'Документов: 1 / записей: 1')
+        self.assertEqual(response.context['incoming_transactions_count'], 1)
+        self.assertEqual(response.context['incoming_documents_count'], 1)
 
     def test_incoming_detail_displays_actual_raw_counts_sum_and_handles_invalid_values(self):
         self.grant_permission(self.user, 'view_incomingtransaction')
@@ -2933,30 +3071,16 @@ class TransactionViewsTests(TestCase):
 
         response = self.client.get(mismatch_url)
 
-        self.assertContains(response, '[1, 1, 4] (сумма: 6)')
-        self.assertContains(
-            response,
-            'Сумма распознанных количеств (6) не совпадает с количеством (50)',
-        )
+        self.assertContains(response, '[1, 1, 4]')
+        self.assertContains(response, '(сумма: 6)')
+        self.assertContains(response, 'Сумма (6) ≠ итог (50)')
         document_response = self.client.get(
             reverse('transactions:incoming_document', args=[document.pk])
-        )
-        self.assertContains(
-            document_response,
-            '<tr class="bg-warning-subtle border-warning border-start border-3">',
-        )
-        self.assertContains(
-            document_response,
-            '<td class="text-end text-nowrap bg-warning-subtle">',
-        )
-        self.assertContains(
-            document_response,
-            '<td class="text-nowrap bg-warning-subtle">',
         )
         self.assertContains(document_response, 'class="small text-warning-emphasis"')
         self.assertContains(
             document_response,
-            'Сумма распознанных количеств (6) не совпадает с количеством (50).',
+            'Сумма (6) не совпадает с итогом (50).',
         )
 
         matched = self.create_incoming_transaction(
@@ -2971,7 +3095,7 @@ class TransactionViewsTests(TestCase):
                 args=[matched.pk],
             )
         )
-        self.assertContains(response, 'Сумма распознанных количеств (6) совпадает с количеством (6)')
+        self.assertContains(response, 'Сумма (6) = итог (6)')
 
         empty_counts = self.create_incoming_transaction(
             document,
@@ -2985,7 +3109,8 @@ class TransactionViewsTests(TestCase):
                 args=[empty_counts.pk],
             )
         )
-        self.assertContains(response, '[] (сумма: 0)')
+        self.assertContains(response, '[]')
+        self.assertContains(response, '(сумма: 0)')
 
         invalid_counts = self.create_incoming_transaction(
             document,
@@ -3000,7 +3125,4 @@ class TransactionViewsTests(TestCase):
             )
         )
         self.assertContains(response, 'сумма: не вычислена')
-        self.assertContains(
-            response,
-            'Сумма распознанных количеств (не вычислена) не совпадает с количеством (1)',
-        )
+        self.assertContains(response, 'Сумма (не вычислена) ≠ итог (1)')

@@ -3,12 +3,14 @@ from decimal import Decimal
 from directory.models import Item, ItemType
 from django import forms
 from django.core.validators import MinValueValidator
+from django.db.models import Q
 from django.utils import timezone
 
 from .models import IncomingTransaction, Transaction
 
 DATE_FIELD_ITEM_HANDLES = ('bank-receipt',)
 TRANSACTION_DATETIME_FORMAT = '%Y-%m-%dT%H:%M'
+
 
 class NewProductTransactionForm(forms.Form):
     name = forms.CharField(
@@ -224,18 +226,6 @@ class TransactionForm(forms.ModelForm):
             self.add_error('price', 'Введите цену больше нуля.')
 
         return cleaned_data
-
-
-from django import forms
-from django.db.models import Q
-from directory.models import Item
-from .models import IncomingTransaction
-
-
-from django import forms
-from django.db.models import Q
-from directory.models import Item
-from .models import IncomingTransaction
 
 
 class IncomingTransactionReviewForm(forms.ModelForm):
