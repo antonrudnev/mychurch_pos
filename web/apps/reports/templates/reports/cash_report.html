@@ -81,14 +81,18 @@
         }
 
         .name-cell-center,
-        .name-cell-medium,
-        .name-cell-tall {
+        .name-cell-tall,
+        .name-cell-medium {
             width: 20%;
             text-align: center;
         }
 
         .name-cell-tall {
             height: 70px;
+        }
+
+        .name-cell-medium {
+            height: 50px;
         }
 
         .name-cell-right {
@@ -393,7 +397,7 @@
                     </td>
                 </tr>
                 <tr>
-                    <td class="name-cell-medium">Банк</td>
+                    <td class="name-cell-tall">Банк</td>
                     <td class="cash-cell">
                         {% if bank_terminal_total is not None %}
                             {{ bank_terminal_total|floatformat:"2g" }}<span class="currency"> ₽</span>
@@ -402,8 +406,8 @@
                             {% endif %}
                         {% endif %}
                     </td>
-                    <td class="name-cell-medium">Чековая проверка</td>
-                    <td class="cash-cell-tall receipt-check-cell">
+                    <td class="name-cell-tall">Чековая проверка</td>
+                    <td class="cash-cell receipt-check-cell">
                         {% if bank_terminal_data is not None %}
                             <div class="receipt-columns">
                                 {% for row in bank_terminal_data %}
@@ -437,7 +441,7 @@
                     </td>
                 </tr>
                 <tr>
-                    <td class="name-cell-center">Прочие расходы:</td>
+                    <td class="name-cell-medium">Прочие расходы:</td>
                     <td class="cash-cell" colspan="3">
                         {% if other_expense_data is not None %}
                             {% for row in other_expense_data %}

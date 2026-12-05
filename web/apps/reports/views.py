@@ -60,8 +60,8 @@ REPORT_PRINT_CSS = CSS(
             color: black !important;
             font-size: 8pt !important;
         }
-        .name-cell-tall { height: 85px !important; }
-        .name-cell-medium { height: 70px !important; }
+        .name-cell-tall { height: 70px !important; }
+        .name-cell-medium { height: 50px !important; }
         .report-footer { margin: 0 !important; font-size: 7pt !important; }
         .report-actions, .alert-success { display: none !important; }
     """,
