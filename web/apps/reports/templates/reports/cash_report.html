@@ -360,7 +360,7 @@
                             {% endif %}
                         {% endif %}
                         
-                        {% if qr_payment_data is not None %}
+                        {% if qr_payment_data %}
                             QR-код [
                             {% for row in qr_payment_data %}
                                 {{ row.price|floatformat:"2g" }}<span class="currency"> ₽</span>{% if not forloop.last %}; {% endif %}
@@ -371,7 +371,7 @@
                             {% endif %}
                         {% endif %}
 
-                        {% if other_treby_data is not None %}
+                        {% if other_treby_data %}
                             {% for row in other_treby_data %}
                                 {{ row.item__name }} {{ row.total_cost|floatformat:"2g" }}<span class="currency"> ₽</span>{% if not forloop.last %}; {% endif %}
                             {% endfor %}
