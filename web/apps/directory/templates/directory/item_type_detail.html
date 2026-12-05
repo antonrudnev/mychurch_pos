@@ -21,37 +21,16 @@
 
         <div class="my-4">
             {% for item in items %}
-                <a href="{% url 'directory:item_detail' item.pk %}{% if page_obj %}?page={{ page_obj.number }}{% endif %}"
-                   class="link-body-emphasis text-decoration-none">
-                    <div class="d-flex flex-column flex-md-row justify-content-between gap-2 py-3">
-                        <div>
-                            <h2 class="fw-normal h5 mb-1">
-                                {{ item.name }}
-                            </h2>
-                            <p class="text-body-secondary fw-light small text-uppercase mb-0">
-                                {{ item.item_type.name }}
-                            </p>
-                        </div>
-                        <div class="d-flex d-md-block justify-content-between align-items-center gap-2 text-md-end flex-shrink-0">
-                            <div class="text-nowrap">
-                                {% if item.price is None %}
-                                    —
-                                {% elif item.price == 0 %}
-                                    Сумма по запросу
-                                {% else %}
-                                    {{ item.price|floatformat:2 }} ₽
-                                {% endif %}
-                            </div>
-                            <div class="small">
-                                {% if item.is_active %}
-                                    <span class="text-success">Доступно</span>
-                                {% else %}
-                                    <span class="text-danger">Недоступно</span>
-                                {% endif %}
-                            </div>
-                        </div>
+                {% if perms.directory.view_item %}
+                    <a href="{% url 'directory:item_detail' item.pk %}?page={{ page_obj.number }}"
+                       class="link-body-emphasis text-decoration-none">
+                        {% include "directory/includes/item_row.html" %}
+                    </a>
+                {% else %}
+                    <div>
+                        {% include "directory/includes/item_row.html" %}
                     </div>
-                </a>
+                {% endif %}
                 {% if not forloop.last %}
                     <hr class="my-2">
                 {% endif %}

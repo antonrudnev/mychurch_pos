@@ -26,7 +26,7 @@ class ItemType(models.Model):
     )
     is_open_list = models.BooleanField(
         default=False, 
-        verbose_name="Открытый спискок",
+        verbose_name="Открытый список",
         help_text="Является свободно дополняемым списком"
     )
     order_number = models.PositiveIntegerField(
@@ -101,7 +101,19 @@ class Item(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.handle:
-            self.handle = slugify(self.name)
+            base_handle = slugify(self.name, allow_unicode=True)[:100] or 'item'
+            self.handle = base_handle
+            suffix = 2
+            while (
+                Item.objects.filter(handle=self.handle)
+                .exclude(pk=self.pk)
+                .exists()
+            ):
+                suffix_text = f'-{suffix}'
+                self.handle = (
+                    f'{base_handle[:100 - len(suffix_text)]}{suffix_text}'
+                )
+                suffix += 1
             if kwargs.get('update_fields') is not None:
                 kwargs['update_fields'] = set(kwargs['update_fields']) | {'handle'}
 

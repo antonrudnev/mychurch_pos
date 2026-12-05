@@ -50,6 +50,32 @@ class DirectoryViewsTests(TestCase):
 
         self.assertEqual(item.handle, 'catalog-test-donation')
 
+    def test_item_handle_supports_unicode_and_duplicate_names(self):
+        item_type = self.create_item_type(
+            'Каталог кириллица',
+            'catalog-unicode-handles',
+        )
+
+        first_item = Item.objects.create(
+            item_type=item_type,
+            name='Тестовая свеча',
+            price=Decimal('5.00'),
+        )
+        second_item = Item.objects.create(
+            item_type=item_type,
+            name='Тестовая свеча',
+            price=Decimal('5.00'),
+        )
+        third_item = Item.objects.create(
+            item_type=item_type,
+            name='!!!',
+            price=Decimal('5.00'),
+        )
+
+        self.assertEqual(first_item.handle, 'тестовая-свеча')
+        self.assertEqual(second_item.handle, 'тестовая-свеча-2')
+        self.assertEqual(third_item.handle, 'item')
+
     def grant_permission(self, codename):
         permission = Permission.objects.get(
             content_type__app_label='directory',
@@ -123,7 +149,7 @@ class DirectoryViewsTests(TestCase):
         self.assertContains(response, item.name)
         self.assertContains(response, item_type.name)
         self.assertContains(response, '25')
-        self.assertContains(response, 'Снято с продажи')
+        self.assertContains(response, 'Недоступно')
 
     def test_item_type_detail_shows_only_items_with_nonzero_prices(self):
         item_type = self.create_item_type(
@@ -502,6 +528,7 @@ class DirectoryViewsTests(TestCase):
 
         self.assertEqual(list_response.status_code, 200)
         self.assertEqual(type_response.status_code, 200)
+        self.assertContains(type_response, item.name)
         self.assertNotContains(
             type_response,
             f'href="{reverse("directory:item_detail", args=[item.pk])}?page=1"',

@@ -133,22 +133,18 @@ class ItemDetailView(PermissionRequiredMixin, TemplateView):
             **kwargs,
         )
 
-    def get_item_list_url(self, request):
-        list_url = reverse(
-            'directory:item_type_detail',
-            args=[self.origin_item_type_id],
-        )
+    def get_item_url(self, request, *, detail=False):
+        if detail:
+            item_url = reverse('directory:item_detail', args=[self.item.pk])
+        else:
+            item_url = reverse(
+                'directory:item_type_detail',
+                args=[self.origin_item_type_id],
+            )
         page = request.GET.get('page')
         if page and page.isdecimal() and len(page) <= 9:
-            return f'{list_url}?page={page}'
-        return list_url
-
-    def get_item_detail_url(self, request):
-        detail_url = reverse('directory:item_detail', args=[self.item.pk])
-        page = request.GET.get('page')
-        if page and page.isdecimal() and len(page) <= 9:
-            return f'{detail_url}?page={page}'
-        return detail_url
+            return f'{item_url}?page={page}'
+        return item_url
 
     def post(self, request, *args, **kwargs):
         action = request.POST.get('action')
@@ -167,7 +163,7 @@ class ItemDetailView(PermissionRequiredMixin, TemplateView):
                 return self.render_page(request, form, status=400)
             form.save()
             messages.success(request, 'Позиция справочника изменена.')
-            return redirect(self.get_item_list_url(request))
+            return redirect(self.get_item_url(request))
 
         if action == 'toggle_active':
             if not request.user.has_perm('directory.delete_item'):
@@ -178,7 +174,7 @@ class ItemDetailView(PermissionRequiredMixin, TemplateView):
                 request,
                 'Позиция активирована.' if self.item.is_active else 'Позиция деактивирована.',
             )
-            return redirect(self.get_item_detail_url(request))
+            return redirect(self.get_item_url(request, detail=True))
 
         raise PermissionDenied
 
@@ -189,7 +185,7 @@ class ItemDetailView(PermissionRequiredMixin, TemplateView):
             {
                 'item': self.item,
                 'form': form,
-                'item_list_url': self.get_item_list_url(request),
+                'item_list_url': self.get_item_url(request),
                 'can_edit_item': (
                     request.user.has_perm('directory.change_item')
                     or request.user.has_perm('directory.change_item_price')
