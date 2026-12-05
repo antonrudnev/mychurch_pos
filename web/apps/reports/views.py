@@ -324,6 +324,18 @@ class CashReportView(BaseReportView):
             .get('total_cost')
         )
 
+        prefix = "qr-pay"
+        qr_payment_data = (
+            Transaction.objects
+            .filter(
+                item__handle__iexact=prefix,
+                is_deleted=False,
+                created_at__date__range=date_range,
+            )
+            .order_by('created_at')
+            .values('price')
+        )
+        
         prefix = "bank-receipt"
         bank_terminal_total = (
         Transaction.objects
@@ -497,6 +509,7 @@ class CashReportView(BaseReportView):
             'cash_register_last': cash_register_last,
             'cash_deposit_last': cash_deposit_last,
             'donate_total': donate_total,
+            'qr_payment_data': qr_payment_data,
             'other_treby_data': other_treby_data,
             'other_expense_data': other_expense_data,
             'not_verified_status': self.get_unverified_count(
