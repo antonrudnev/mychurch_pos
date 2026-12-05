@@ -237,13 +237,12 @@ class BaseReportView(PermissionRequiredMixin, TemplateView):
         if preset not in {'week', 'last-week', '3', '5', 'custom'}:
             preset = 'custom'
         query = urlencode({
-            'unverified': '1',
             'date_from': date_from.isoformat(),
             'date_to': date_to.isoformat(),
             'preset': preset,
             'report_handle': self.report_handle,
         })
-        return f"{reverse('transactions:transaction_list')}?{query}"
+        return f"{reverse('transactions:unverified_review')}?{query}"
 
 
 class CashReportView(BaseReportView):
@@ -292,7 +291,7 @@ class CashReportView(BaseReportView):
         candle_total= (
             Transaction.objects
             .filter(
-                item__item_type__handle__istartswith=prefix,
+                item__item_type__handle=prefix,
                 is_deleted=False,
                 created_at__date__range=date_range,
             )

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% block title %}Проверка транзакций — Церковная лавка{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center px-3 mt-4">
+    <div class="col-12" style="max-width: 800px;">
+        <div class="text-center border-bottom pb-4 mb-4">
+            <h1 class="fw-normal h3 mb-2">Проверьте неподтверждённые транзакции</h1>
+            <p class="text-body-secondary mb-1">
+                Период: {{ date_from|date:"d.m.Y" }} — {{ date_to|date:"d.m.Y" }}
+            </p>
+            <p class="text-body-secondary mb-0">Отчёт: {{ report_name }}</p>
+        </div>
+
+        <div class="my-4">
+            {% for transaction in transactions %}
+                {% include "transactions/includes/transaction_card.html" %}
+                {% if not forloop.last %}
+                    <hr class="my-2">
+                {% endif %}
+            {% empty %}
+                <div class="text-center py-5">
+                    <p class="fw-light text-uppercase small text-body-secondary mb-0">
+                        Неподтверждённых транзакций за этот период нет
+                    </p>
+                </div>
+            {% endfor %}
+        </div>
+
+        {% include "includes/pagination.html" %}
+
+        <hr class="my-4">
+        <div class="d-grid gap-3 mb-4">
+            {% if can_proceed_report %}
+                <a href="{{ proceed_report_url }}"
+                   class="btn {% if not transactions %}btn-success{% else %}btn-warning{% endif %} py-2 text-uppercase">
+                    {% if not transactions %}
+                        Продолжить
+                    {% else %}
+                        Продолжить без проверки
+                    {% endif %}
+                </a>
+            {% endif %}
+            <a href="{{ report_return_url }}"
+               class="btn btn-outline-secondary py-2 fw-light text-uppercase">
+                <i class="bi bi-arrow-left me-1" aria-hidden="true"></i> Вернуться
+            </a>
+        </div>
+    </div>
+</div>
+{% endblock %}

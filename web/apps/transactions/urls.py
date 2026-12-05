@@ -13,6 +13,7 @@ from .views import (
     TransactionHomeView,
     TransactionListView,
     TransactionManageView,
+    UnverifiedTransactionReviewView,
 )
 
 app_name = 'transactions'
@@ -31,6 +32,11 @@ urlpatterns = [
         name='incoming_transaction_detail',
     ),
     path('mine/', TransactionListView.as_view(), name='transaction_list'),
+    path(
+        'review/',
+        UnverifiedTransactionReviewView.as_view(),
+        name='unverified_review',
+    ),
     path(
         'mine/<int:transaction_id>/',
         TransactionManageView.as_view(),

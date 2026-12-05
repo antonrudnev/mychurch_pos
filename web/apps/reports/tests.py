@@ -168,7 +168,7 @@ class CashReportDateRangeTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(
             response.url,
-            f"{reverse('transactions:transaction_list')}?unverified=1&date_from=2025-01-02&date_to=2025-01-02&preset=custom&report_handle=cash-report",
+            f"{reverse('transactions:unverified_review')}?date_from=2025-01-02&date_to=2025-01-02&preset=custom&report_handle=cash-report",
         )
         self.assertFalse(Report.objects.exists())
 
@@ -226,7 +226,7 @@ class CashReportDateRangeTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse('transactions:transaction_list'), response.url)
+        self.assertIn(reverse('transactions:unverified_review'), response.url)
         self.assertFalse(Report.objects.exists())
 
     def test_return_from_transaction_review_opens_report_date_picker(self):
@@ -268,7 +268,7 @@ class CashReportDateRangeTests(TestCase):
         )
         self.assertRedirects(
             submit_response,
-            f"{reverse('transactions:transaction_list')}?unverified=1&date_from=2025-01-02&date_to=2025-01-03&preset=last-week&report_handle=cash-report",
+            f"{reverse('transactions:unverified_review')}?date_from=2025-01-02&date_to=2025-01-03&preset=last-week&report_handle=cash-report",
             fetch_redirect_response=False,
         )
 
@@ -479,7 +479,7 @@ class ProductReportTests(TestCase):
 
         self.assertEqual(
             response.url,
-            f"{reverse('transactions:transaction_list')}?unverified=1&date_from=2025-01-02&date_to=2025-01-02&preset=custom&report_handle=product-report",
+            f"{reverse('transactions:unverified_review')}?date_from=2025-01-02&date_to=2025-01-02&preset=custom&report_handle=product-report",
         )
 
     def test_unverified_non_product_transaction_does_not_redirect(self):

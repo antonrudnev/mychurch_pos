@@ -527,15 +527,13 @@ class TransactionListView(PermissionRequiredMixin, ListView):
     paginate_by = 5
 
     def has_permission(self):
-        if self.request.user.has_perm('transactions.view_transaction'):
-            return True
         return (
             self.request.GET.get('unverified') == '1'
             and (
                 self.request.user.has_perm('transactions.verify_transaction')
                 or self.request.user.has_perm('reports.add_report')
             )
-        )
+        ) or self.request.user.has_perm('transactions.view_transaction')
 
     def get_queryset(self):
         queryset = Transaction.objects.select_related(
@@ -544,24 +542,7 @@ class TransactionListView(PermissionRequiredMixin, ListView):
             'cashier',
             'incoming_source__document',
         )
-        if getattr(self, 'is_verification_review', False):
-            queryset = queryset.filter(
-                is_verified=False,
-                created_at__date__range=(self.date_from, self.date_to),
-            )
-            if self.report_handle == 'candle-report':
-                queryset = queryset.filter(item__item_type__handle='candle')
-            elif self.report_handle == 'product-report':
-                queryset = queryset.filter(
-                    item__item_type__is_product_group=True,
-                )
-        if (
-            not (
-                self.is_verification_review
-                and self.request.user.has_perm('transactions.verify_transaction')
-            )
-            and not self.request.user.has_perm('transactions.view_all_transactions')
-        ):
+        if not self.request.user.has_perm('transactions.view_all_transactions'):
             queryset = queryset.filter(cashier=self.request.user)
 
         if self.search_query:
@@ -584,82 +565,122 @@ class TransactionListView(PermissionRequiredMixin, ListView):
         return queryset.order_by('-created_at')
 
     def get(self, request, *args, **kwargs):
+        if request.GET.get('unverified') == '1':
+            query = urlencode(request.GET, doseq=True)
+            review_url = reverse('transactions:unverified_review')
+            return redirect(f'{review_url}?{query}' if query else review_url)
+
         self.search_query = request.GET.get('q', '').strip()
-        self.is_verification_review = request.GET.get('unverified') == '1'
-        if self.is_verification_review:
-            if not (
-                request.user.has_perm('transactions.verify_transaction')
-                or request.user.has_perm('reports.add_report')
-            ):
-                raise PermissionDenied
-            self.date_from = parse_date(request.GET.get('date_from', ''))
-            self.date_to = parse_date(request.GET.get('date_to', ''))
-            self.report_handle = get_review_report_handle(request)
-            if (
-                self.date_from is None
-                or self.date_to is None
-                or self.date_from > self.date_to
-            ):
-                return HttpResponseBadRequest('A valid transaction date range is required.')
         return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['is_verification_review'] = self.is_verification_review
         context['search_query'] = self.search_query
-        review_query = {}
-        if self.is_verification_review:
-            context['date_from'] = self.date_from
-            context['date_to'] = self.date_to
-            context['period_preset'] = get_review_preset(self.request)
-            context['report_handle'] = self.report_handle
-            review_query = {
+        query = {'q': self.search_query} if self.search_query else {}
+        encoded_query = urlencode(query)
+        context['list_query_prefix'] = f'{encoded_query}&' if encoded_query else ''
+        context['reset_search_url'] = reverse('transactions:transaction_list')
+        return context
+
+
+class UnverifiedTransactionReviewView(PermissionRequiredMixin, ListView):
+    model = Transaction
+    template_name = 'transactions/unverified_review.html'
+    context_object_name = 'transactions'
+    permission_required = (
+        'transactions.verify_transaction',
+        'reports.add_report',
+    )
+    raise_exception = True
+    paginate_by = 5
+
+    def has_permission(self):
+        return (
+            self.request.user.has_perm('transactions.verify_transaction')
+            or self.request.user.has_perm('reports.add_report')
+        )
+
+    def get(self, request, *args, **kwargs):
+        self.date_from = parse_date(request.GET.get('date_from', ''))
+        self.date_to = parse_date(request.GET.get('date_to', ''))
+        if (
+            self.date_from is None
+            or self.date_to is None
+            or self.date_from > self.date_to
+        ):
+            return HttpResponseBadRequest(
+                'A valid transaction date range is required.',
+            )
+        self.period_preset = get_review_preset(request)
+        self.report_handle = get_review_report_handle(request)
+        return super().get(request, *args, **kwargs)
+
+    def get_queryset(self):
+        queryset = Transaction.objects.filter(
+            is_verified=False,
+            created_at__date__range=(self.date_from, self.date_to),
+        ).select_related(
+            'item',
+            'item__item_type',
+            'cashier',
+            'incoming_source__document',
+        )
+        if self.report_handle == 'candle-report':
+            queryset = queryset.filter(item__item_type__handle='candle')
+        elif self.report_handle == 'product-report':
+            queryset = queryset.filter(item__item_type__is_product_group=True)
+        return queryset.order_by('-created_at')
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update({
+            'date_from': self.date_from,
+            'date_to': self.date_to,
+            'period_preset': self.period_preset,
+            'report_handle': self.report_handle,
+            'is_verification_review': True,
+            'review_query': urlencode({
                 'unverified': '1',
                 'date_from': self.date_from.isoformat(),
                 'date_to': self.date_to.isoformat(),
-                'preset': context['period_preset'],
+                'preset': self.period_preset,
                 'report_handle': self.report_handle,
-            }
-            context['can_proceed_report'] = (
+            }) + '&',
+            'can_proceed_report': (
                 self.request.user.has_perm('transactions.verify_transaction')
                 and self.request.user.has_perm('reports.add_report')
-            )
-            proceed_report_query = urlencode({
+            ),
+        })
+        report_query = urlencode({
+            'date_from': self.date_from.isoformat(),
+            'date_to': self.date_to.isoformat(),
+            'preset': self.period_preset,
+            'skip_unverified_check': '1',
+            'report_handle': self.report_handle,
+        })
+        context['proceed_report_url'] = (
+            f"{reverse('reports:generate_report', args=[self.report_handle])}?"
+            f'{report_query}'
+        )
+        context['report_return_url'] = (
+            f"{reverse('reports:generate_report', args=[self.report_handle])}?"
+            f"{urlencode({
+                'select_period': '1',
+                'preserve_dates': '1',
+                'preset': self.period_preset,
                 'date_from': self.date_from.isoformat(),
                 'date_to': self.date_to.isoformat(),
-                'preset': context['period_preset'],
-                'skip_unverified_check': '1',
-                'report_handle': context['report_handle'],
-            })
-            context['proceed_report_url'] = (
-                f"{reverse('reports:generate_report', args=[context['report_handle']])}?"
-                f"{proceed_report_query}"
-            )
-            context['report_return_url'] = (
-                f"{reverse('reports:generate_report', args=[context['report_handle']])}?"
-                f"{urlencode({
-                    'select_period': '1',
-                    'preserve_dates': '1',
-                    'preset': context['period_preset'],
-                    'date_from': self.date_from.isoformat(),
-                    'date_to': self.date_to.isoformat(),
-                    'report_handle': context['report_handle'],
-                })}"
-            )
-        list_query = dict(review_query)
-        if self.search_query:
-            list_query['q'] = self.search_query
-        encoded_list_query = urlencode(list_query)
-        context['list_query_prefix'] = (
-            f'{encoded_list_query}&' if encoded_list_query else ''
+                'report_handle': self.report_handle,
+            })}"
         )
-        reset_search_query = urlencode(review_query)
-        context['reset_search_url'] = (
-            f"{reverse('transactions:transaction_list')}?{reset_search_query}"
-            if reset_search_query
-            else reverse('transactions:transaction_list')
-        )
+        from reports.models import ReportType
+
+        context['report_name'] = ReportType.objects.values_list(
+            'name',
+            flat=True,
+        ).get(handle=self.report_handle)
         return context
+
 
 class TransactionManageView(TemplateView):
     template_name = 'transactions/transaction_manage.html'
@@ -692,8 +713,28 @@ class TransactionManageView(TemplateView):
             )
         query = self.get_review_query(request)
         if query:
+            if request.GET.get('unverified') == '1':
+                return self.get_unverified_review_url(request)
             return f"{reverse('transactions:transaction_list')}?{query}"
         return reverse('transactions:transaction_list')
+
+    def get_unverified_review_url(self, request):
+        date_from = parse_date(request.GET.get('date_from', ''))
+        date_to = parse_date(request.GET.get('date_to', ''))
+        query = {}
+        if date_from is not None and date_to is not None and date_from <= date_to:
+            query.update({
+                'date_from': date_from.isoformat(),
+                'date_to': date_to.isoformat(),
+                'preset': get_review_preset(request),
+                'report_handle': get_review_report_handle(request),
+            })
+        page = request.GET.get('page')
+        if page and page.isdecimal() and len(page) <= 9:
+            query['page'] = page
+        review_url = reverse('transactions:unverified_review')
+        encoded_query = urlencode(query)
+        return f'{review_url}?{encoded_query}' if encoded_query else review_url
 
     def get_review_query(self, request):
         query = {}
@@ -769,7 +810,11 @@ class TransactionManageView(TemplateView):
             request.user.has_perm('transactions.view_all_transactions')
             or request.user.has_perm('transactions.verify_transaction')
         )
-        if self.transaction.cashier_id != request.user.pk and not can_view_all:
+        if (
+            self.transaction.cashier_id != request.user.pk
+            and not can_view_all
+            and not is_report_review
+        ):
             raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)
 
@@ -866,6 +911,8 @@ class TransactionManageView(TemplateView):
                     if review_query
                     else incoming_query
                 )
+            if request.GET.get('unverified') == '1' and incoming_document_id is None:
+                return redirect(self.get_unverified_review_url(request))
             if review_query:
                 manage_url = f'{manage_url}?{review_query}'
             return redirect(manage_url)

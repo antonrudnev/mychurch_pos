@@ -201,41 +201,28 @@ class TransactionViewsTests(TestCase):
             fetch_redirect_response=False,
         )
 
-    def test_verification_search_query_survives_save_and_toggle(self):
+    def test_review_return_preserves_date_range_and_page_after_save_and_toggle(self):
         self.grant_permission(self.user, 'verify_transaction')
         self.grant_permission(self.user, 'change_transaction')
         transaction = self.create_transaction(self.user)
         transaction.created_at = timezone.make_aware(datetime(2025, 1, 2, 12))
         transaction.save(update_fields=['created_at'])
         review_params = {
-            'unverified': '1',
             'date_from': '2025-01-02',
             'date_to': '2025-01-02',
             'preset': 'last-week',
             'report_handle': 'cash-report',
-            'q': 'ТЕСТОВАЯ',
             'page': '1',
         }
-        review_filter_params = {
-            key: value
-            for key, value in review_params.items()
-            if key not in ('q', 'page')
-        }
-        review_list_params = {
-            **review_filter_params,
-            'q': review_params['q'],
-        }
         review_list_response = self.client.get(
-            reverse('transactions:transaction_list'),
-            review_list_params,
+            reverse('transactions:unverified_review'),
+            review_params,
         )
         self.assertEqual(review_list_response.status_code, 200)
-        self.assertEqual(
-            review_list_response.context['reset_search_url'],
-            f'{reverse("transactions:transaction_list")}?'
-            f'{urlencode(review_filter_params)}',
-        )
-        review_query = urlencode(review_params)
+        review_query = urlencode({
+            'unverified': '1',
+            **review_params,
+        })
         manage_url = reverse(
             'transactions:transaction_manage',
             args=[transaction.pk],
@@ -252,7 +239,8 @@ class TransactionViewsTests(TestCase):
 
         self.assertRedirects(
             response,
-            f'{reverse("transactions:transaction_list")}?{review_query}',
+            f'{reverse("transactions:unverified_review")}?'
+            f'{urlencode(review_params)}',
             fetch_redirect_response=False,
         )
         toggle_response = self.client.post(
@@ -261,7 +249,8 @@ class TransactionViewsTests(TestCase):
         )
         self.assertRedirects(
             toggle_response,
-            f'{manage_url}?{review_query}',
+            f'{reverse("transactions:unverified_review")}?'
+            f'{urlencode(review_params)}',
             fetch_redirect_response=False,
         )
 
@@ -327,9 +316,8 @@ class TransactionViewsTests(TestCase):
         non_product_transaction.save(update_fields=['created_at'])
 
         response = self.client.get(
-            reverse('transactions:transaction_list'),
+            reverse('transactions:unverified_review'),
             {
-                'unverified': '1',
                 'date_from': '2025-01-02',
                 'date_to': '2025-01-02',
                 'preset': 'last-week',
@@ -338,7 +326,7 @@ class TransactionViewsTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Проверьте эти транзакции')
+        self.assertContains(response, 'Проверьте неподтверждённые транзакции')
         self.assertContains(response, other_cashier_transaction.cashier.username)
         listed_ids = {
             transaction.pk
@@ -380,7 +368,7 @@ class TransactionViewsTests(TestCase):
         )
         self.assertContains(
             manage_response,
-            f'href="{reverse("transactions:transaction_list")}?unverified=1&amp;date_from=2025-01-02&amp;date_to=2025-01-02&amp;preset=last-week&amp;report_handle=product-report&amp;page=1"',
+            f'href="{reverse("transactions:unverified_review")}?date_from=2025-01-02&amp;date_to=2025-01-02&amp;preset=last-week&amp;report_handle=product-report&amp;page=1"',
         )
 
     def test_candle_review_filters_and_uses_candle_report(self):
@@ -417,9 +405,8 @@ class TransactionViewsTests(TestCase):
         non_candle_transaction.save(update_fields=['created_at'])
 
         response = self.client.get(
-            reverse('transactions:transaction_list'),
+            reverse('transactions:unverified_review'),
             {
-                'unverified': '1',
                 'date_from': '2025-01-02',
                 'date_to': '2025-01-02',
                 'preset': 'last-week',
@@ -452,9 +439,8 @@ class TransactionViewsTests(TestCase):
         )
 
         response = self.client.get(
-            reverse('transactions:transaction_list'),
+            reverse('transactions:unverified_review'),
             {
-                'unverified': '1',
                 'date_from': '2025-01-02',
                 'date_to': '2025-01-02',
                 'report_handle': 'unknown-report',
@@ -473,8 +459,8 @@ class TransactionViewsTests(TestCase):
         )
 
     def test_verification_review_requires_verify_permission_and_valid_dates(self):
-        url = reverse('transactions:transaction_list')
-        query = {'unverified': '1', 'date_from': '2025-01-02', 'date_to': '2025-01-02'}
+        url = reverse('transactions:unverified_review')
+        query = {'date_from': '2025-01-02', 'date_to': '2025-01-02'}
 
         response = self.client.get(url, query)
 
@@ -483,7 +469,7 @@ class TransactionViewsTests(TestCase):
         self.grant_permission(self.user, 'verify_transaction')
         response = self.client.get(
             url,
-            {'unverified': '1', 'date_from': 'invalid', 'date_to': '2025-01-02'},
+            {'date_from': 'invalid', 'date_to': '2025-01-02'},
         )
 
         self.assertEqual(response.status_code, 400)
@@ -509,9 +495,8 @@ class TransactionViewsTests(TestCase):
         other_transaction.save(update_fields=['created_at'])
 
         response = self.client.get(
-            reverse('transactions:transaction_list'),
+            reverse('transactions:unverified_review'),
             {
-                'unverified': '1',
                 'date_from': '2025-01-02',
                 'date_to': '2025-01-02',
             },
@@ -522,22 +507,8 @@ class TransactionViewsTests(TestCase):
             response,
             f'href="{reverse("transactions:transaction_manage", args=[own_transaction.pk])}?unverified=1&amp;date_from=2025-01-02&amp;date_to=2025-01-02&amp;preset=custom&amp;report_handle=cash-report&amp;page=1"',
         )
-        self.assertNotContains(response, str(other_transaction.cashier.username))
+        self.assertContains(response, str(other_transaction.cashier.username))
         self.assertNotContains(response, 'Продолжить без проверки')
-
-        self.grant_permission(self.user, 'view_all_transactions')
-        all_transactions_response = self.client.get(
-            reverse('transactions:transaction_list'),
-            {
-                'unverified': '1',
-                'date_from': '2025-01-02',
-                'date_to': '2025-01-02',
-            },
-        )
-        self.assertContains(
-            all_transactions_response,
-            str(other_transaction.cashier.username),
-        )
 
         manage_response = self.client.get(
             reverse('transactions:transaction_manage', args=[own_transaction.pk]),
@@ -549,6 +520,28 @@ class TransactionViewsTests(TestCase):
         )
         self.assertEqual(manage_response.status_code, 200)
         self.assertTrue(manage_response.context['can_change_transaction'])
+
+    def test_legacy_unverified_transaction_list_redirects_to_review(self):
+        self.grant_permission(self.user, 'verify_transaction')
+        response = self.client.get(
+            reverse('transactions:transaction_list'),
+            {
+                'unverified': '1',
+                'date_from': '2025-01-02',
+                'date_to': '2025-01-03',
+                'preset': 'week',
+                'report_handle': 'cash-report',
+                'page': '2',
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            f'{reverse("transactions:unverified_review")}?'
+            'unverified=1&date_from=2025-01-02&date_to=2025-01-03'
+            '&preset=week&report_handle=cash-report&page=2',
+            fetch_redirect_response=False,
+        )
 
     def test_transaction_name_links_to_manage_page_when_user_can_change(self):
         self.grant_permission(self.user, 'change_transaction')
@@ -1036,8 +1029,8 @@ class TransactionViewsTests(TestCase):
 
         self.assertRedirects(
             response,
-            f"{reverse('transactions:transaction_list')}"
-            "?unverified=1&date_from=2025-01-02&date_to=2025-01-03"
+            f"{reverse('transactions:unverified_review')}"
+            "?date_from=2025-01-02&date_to=2025-01-03"
             "&preset=week&report_handle=cash-report&page=2",
         )
         transaction.refresh_from_db()
@@ -1083,8 +1076,8 @@ class TransactionViewsTests(TestCase):
 
         self.assertRedirects(
             response,
-            f"{reverse('transactions:transaction_manage', args=[transaction.id])}"
-            "?unverified=1&date_from=2025-01-02&date_to=2025-01-03"
+            f"{reverse('transactions:unverified_review')}"
+            "?date_from=2025-01-02&date_to=2025-01-03"
             "&preset=week&report_handle=cash-report&page=1",
         )
         transaction.refresh_from_db()

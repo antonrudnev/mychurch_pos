@@ -8,9 +8,7 @@
         <div class="text-center border-bottom pb-4 mb-4">
             <h1 class="fw-normal h3 m-0 d-inline-flex align-items-center justify-content-center gap-2">
                 <span>
-                    {% if is_verification_review %}
-                        Проверьте эти транзакции
-                    {% elif perms.transactions.view_all_transactions %}
+                    {% if perms.transactions.view_all_transactions %}
                         Все транзакции
                     {% else %}
                         Мои транзакции
@@ -29,13 +27,6 @@
             </h1>
             <div class="collapse{% if search_query %} show{% endif %}" id="collapseTransactionSearch">
                 <form method="get" class="row g-2 align-items-end pt-3 text-start">
-                    {% if is_verification_review %}
-                        <input type="hidden" name="unverified" value="1">
-                        <input type="hidden" name="date_from" value="{{ date_from|date:'Y-m-d' }}">
-                        <input type="hidden" name="date_to" value="{{ date_to|date:'Y-m-d' }}">
-                        <input type="hidden" name="preset" value="{{ period_preset }}">
-                        <input type="hidden" name="report_handle" value="{{ report_handle }}">
-                    {% endif %}
                     <div class="col-12 col-sm">
                         <label for="transaction-search-query" class="form-label small text-body-secondary mb-1">
                             Название позиции
@@ -63,96 +54,26 @@
             </div>
         </div>
 
-        {% with badge_cls="badge rounded-pill bg-info-subtle text-info-emphasis fw-normal" %}
-            <div class="my-4">
-                {% for transaction in transactions %}
-                    {% with scan_title="Создано на основе документа: "|add:transaction.incoming_source.document.original_name %}
-                        <a href="{% url 'transactions:transaction_manage' transaction.id %}?{{ list_query_prefix }}page={{ page_obj.number }}"
-                           class="link-body-emphasis text-decoration-none">
-                            <div class="d-flex flex-column flex-md-row justify-content-between gap-2 py-3">
-                                <div>
-                                    <div class="d-flex justify-content-between align-items-start gap-2">
-                                        <h2 class="fw-normal h5 mb-1">
-                                            {{ transaction.item.name }}
-                                        </h2>
-                                        {% if transaction.incoming_source %}
-                                            <span class="d-md-none flex-shrink-0 {{ badge_cls }}"
-                                                  title="{{ scan_title }} (строка №{{ transaction.incoming_source.row_number }})">
-                                                <i class="bi bi-camera me-1" aria-hidden="true"></i>Фотоскан
-                                            </span>
-                                        {% endif %}
-                                    </div>
-                                    <p class="text-body-secondary mb-0 fs-6 fw-light d-flex align-items-center flex-wrap gap-1">
-                                        <span class="fw-normal small text-uppercase me-1">[{{ transaction.item.item_type.name }}]</span>
-                                        <span>{{ transaction.created_at|date:"d.m.Y H:i" }}</span>
-                                        {% if transaction.is_verified %}
-                                            <i class="bi bi-check-circle-fill text-success small" title="Подтверждена" aria-label="Подтверждена"></i>
-                                        {% endif %}
-                                        {% if transaction.incoming_source %}
-                                            <span class="d-none d-md-inline-block ms-1 {{ badge_cls }}"
-                                                  title="{{ scan_title }} (строка №{{ transaction.incoming_source.row_number }})">
-                                                <i class="bi bi-camera me-1" aria-hidden="true"></i>Фотоскан
-                                            </span>
-                                        {% endif %}
-                                    </p>
-                                </div>
-                                <div class="d-flex d-md-block justify-content-between align-items-center gap-2 text-md-end flex-shrink-0">
-                                    <div class="text-nowrap">
-                                        {% if transaction.item.price is None %}
-                                            {{ transaction.quantity }} шт.
-                                        {% elif transaction.item.price == 0 %}
-                                            {{ transaction.price }} ₽
-                                        {% else %}
-                                            {{ transaction.quantity }} × {{ transaction.price }} ₽ = {{ transaction.total_cost }} ₽
-                                        {% endif %}
-                                    </div>
-                                    {% if perms.transactions.view_all_transactions or perms.transactions.verify_transaction %}
-                                        <div class="{% if transaction.cashier == user %}text-body-secondary{% else %}text-primary{% endif %} small">
-                                            {{ transaction.cashier.get_full_name|default:transaction.cashier.username }}
-                                        </div>
-                                    {% endif %}
-                                </div>
-                            </div>
-                        </a>
-                    {% endwith %}
-                    {% if not forloop.last %}
-                        <hr class="my-2">
-                    {% endif %}
-                {% empty %}
-                    <div class="text-center py-5">
-                        <p class="fw-light text-uppercase small text-body-secondary mb-0">
-                            {% if search_query %}
-                                По вашему запросу ничего не найдено
-                            {% elif is_verification_review %}
-                                Неподтверждённые транзакции в системе
-                            {% else %}
-                                Транзакций пока нет
-                            {% endif %}
-                        </p>
-                    </div>
-                {% endfor %}
-            </div>
-        {% endwith %}
+        <div class="my-4">
+            {% for transaction in transactions %}
+                {% include "transactions/includes/transaction_card.html" %}
+                {% if not forloop.last %}
+                    <hr class="my-2">
+                {% endif %}
+            {% empty %}
+                <div class="text-center py-5">
+                    <p class="fw-light text-uppercase small text-body-secondary mb-0">
+                        {% if search_query %}
+                            По вашему запросу ничего не найдено
+                        {% else %}
+                            Транзакций пока нет
+                        {% endif %}
+                    </p>
+                </div>
+            {% endfor %}
+        </div>
 
         {% include "includes/pagination.html" %}
-
-        <hr class="my-4">
-        <div class="d-grid gap-3 mb-4">
-            {% if can_proceed_report %}
-                <a href="{{ proceed_report_url }}"
-                   class="btn {% if not transactions and perms.transactions.view_all_transactions %}btn-success{% else %}btn-warning{% endif %} py-2 text-uppercase">
-                    {% if not transactions and perms.transactions.view_all_transactions %}
-                        Продолжить
-                    {% else %}
-                        Продолжить без проверки
-                    {% endif %}
-                </a>
-            {% endif %}
-            <a href="{% if is_verification_review %}{{ report_return_url }}{% else %}{% url 'transactions:home' %}{% endif %}"
-               class="btn btn-outline-secondary py-2 fw-light text-uppercase">
-                <i class="bi bi-arrow-left me-1" aria-hidden="true"></i> Вернуться
-            </a>
-        </div>
     </div>
 </div>
 {% endblock %}
