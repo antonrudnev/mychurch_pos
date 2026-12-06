@@ -30,7 +30,7 @@ TEXT_TYPE_TITLES: dict[int, str] = {
     11: "Аудиокниги и фильмы",
     12: "Основы православия",
 }
-ALLOWED_TEXT_TYPES: frozenset[int] = frozenset({3, 4, 5, 6, 7, 9, 12})
+ALLOWED_TEXT_TYPES: frozenset[int] = frozenset({3, 4, 5, 7, 9, 12})
 
 
 def _base_url() -> str:
