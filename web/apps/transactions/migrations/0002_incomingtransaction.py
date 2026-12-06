@@ -34,8 +34,8 @@ class Migration(migrations.Migration):
                 ('transaction', models.OneToOneField(blank=True, help_text='Если заполнено - строка уже проведена в основной журнал транзакций', null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='incoming_source', to='transactions.transaction', verbose_name='Созданная транзакция')),
             ],
             options={
-                'verbose_name': 'Входящая транзакция',
-                'verbose_name_plural': 'Входящие транзакции',
+                'verbose_name': 'Входящая запись',
+                'verbose_name_plural': 'Входящие записи',
                 'ordering': ('document', 'row_number'),
             },
         ),
