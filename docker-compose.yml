@@ -67,6 +67,7 @@ services:
       - ./db_volume:/app/db_volume
       - ./media:/app/media
     environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
       PYTHONUNBUFFERED: "1"
       MALLOC_ARENA_MAX: "2"
       DEBUG: "False"
