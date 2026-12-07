@@ -1,6 +1,7 @@
 package syncer
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -19,9 +20,12 @@ import (
 )
 
 type testFilesClient struct {
-	downloadArg *files.DownloadArg
-	content     string
-	downloadErr error
+	downloadArg    *files.DownloadArg
+	downloadIDs    []string
+	content        string
+	downloadErr    error
+	downloadErrors map[string]error
+	contents       map[string]string
 }
 
 func (c *testFilesClient) ListFolderContext(
@@ -43,14 +47,22 @@ func (c *testFilesClient) DownloadContext(
 	arg *files.DownloadArg,
 ) (*files.FileMetadata, io.ReadCloser, error) {
 	c.downloadArg = arg
+	c.downloadIDs = append(c.downloadIDs, arg.Path)
+	if err := c.downloadErrors[arg.Path]; err != nil {
+		return nil, nil, err
+	}
 	if c.downloadErr != nil {
 		return nil, nil, c.downloadErr
+	}
+	content := c.content
+	if mappedContent, ok := c.contents[arg.Path]; ok {
+		content = mappedContent
 	}
 	return &files.FileMetadata{
 		Metadata: files.Metadata{Name: filepath.Base(arg.Path)},
 		Id:       arg.Path,
-		Size:     uint64(len(c.content)),
-	}, io.NopCloser(strings.NewReader(c.content)), nil
+		Size:     uint64(len(content)),
+	}, io.NopCloser(strings.NewReader(content)), nil
 }
 
 func TestDownloadUsesASCIIFileIDAndSafeDiskName(t *testing.T) {
@@ -240,6 +252,122 @@ func TestEnsureLocalFilesRecoversDocumentsWithoutReinserting(t *testing.T) {
 	}
 	if len(recent) != 1 || recent[0].DropboxID != fileID {
 		t.Fatalf("incoming documents after recovery = %#v, want one record", recent)
+	}
+}
+
+func TestEnsureLocalFilesSkipsDropboxNotFoundAndContinues(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "db.sqlite3")
+	database, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = database.Exec(`
+		CREATE TABLE integrations_incomingdocument (
+			id INTEGER PRIMARY KEY,
+			document_type TEXT NOT NULL,
+			dropbox_file_id TEXT NOT NULL UNIQUE,
+			content_hash TEXT NOT NULL,
+			original_name TEXT NOT NULL,
+			dropbox_path TEXT NOT NULL,
+			local_file TEXT NOT NULL,
+			file_size INTEGER NOT NULL,
+			status TEXT NOT NULL,
+			error_message TEXT NOT NULL DEFAULT '',
+			created_at TEXT NOT NULL
+		);
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
+	}
+	repository, err := storage.Open(ctx, "", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+
+	missing := storage.IncomingDocument{
+		DocumentType: productReport,
+		DropboxID:    "id:deleted",
+		OriginalName: "deleted.pdf",
+		DropboxPath:  "/reports/deleted.pdf",
+		LocalFile: filepath.ToSlash(filepath.Join(
+			"dropbox", productReport, safeLocalFilename("id:deleted", "deleted.pdf"),
+		)),
+		CreatedAt: time.Now().UTC(),
+	}
+	existing := storage.IncomingDocument{
+		DocumentType: productReport,
+		DropboxID:    "id:still-exists",
+		OriginalName: "current.pdf",
+		DropboxPath:  "/reports/current.pdf",
+		LocalFile: filepath.ToSlash(filepath.Join(
+			"dropbox", productReport, safeLocalFilename("id:still-exists", "current.pdf"),
+		)),
+		CreatedAt: time.Now().UTC().Add(-time.Minute),
+	}
+	for _, document := range []storage.IncomingDocument{existing, missing} {
+		if inserted, err := repository.InsertIncomingDocument(ctx, document); err != nil || !inserted {
+			t.Fatalf("insert document %q: inserted=%v error=%v", document.DropboxID, inserted, err)
+		}
+	}
+
+	var logOutput bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logOutput, nil))
+	syncer := New(repository, config.Config{DownloadDir: root}, logger)
+	client := &testFilesClient{
+		content: "current PDF",
+		downloadErrors: map[string]error{
+			missing.DropboxID: errors.New("Dropbox API error: path/not_found/"),
+		},
+	}
+	if err := syncer.ensureLocalFilesWithClient(ctx, client); err != nil {
+		t.Fatalf("backfill returned an error for deleted Dropbox file: %v", err)
+	}
+
+	if len(client.downloadIDs) != 2 ||
+		client.downloadIDs[0] != missing.DropboxID ||
+		client.downloadIDs[1] != existing.DropboxID {
+		t.Fatalf("downloaded Dropbox IDs = %v, want missing then existing", client.downloadIDs)
+	}
+	existingPath := filepath.Join(
+		root,
+		productReport,
+		safeLocalFilename(existing.DropboxID, existing.OriginalName),
+	)
+	if content, err := os.ReadFile(existingPath); err != nil || string(content) != client.content {
+		t.Fatalf("existing Dropbox file was not backfilled: content=%q error=%v", content, err)
+	}
+	if _, err := os.Stat(filepath.Join(
+		root,
+		productReport,
+		safeLocalFilename(missing.DropboxID, missing.OriginalName),
+	)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("deleted Dropbox file unexpectedly exists locally: %v", err)
+	}
+	for _, expected := range []string{
+		"Skipped missing Dropbox file during local backfill",
+		"dropbox_file_id=id:deleted",
+		"original_name=deleted.pdf",
+		"path/not_found",
+	} {
+		if !strings.Contains(logOutput.String(), expected) {
+			t.Errorf("warning log %q does not contain %q", logOutput.String(), expected)
+		}
+	}
+
+	client = &testFilesClient{
+		downloadErrors: map[string]error{
+			missing.DropboxID: errors.New("request timed out"),
+		},
+	}
+	if err := syncer.ensureLocalFilesWithClient(ctx, client); err == nil ||
+		!strings.Contains(err.Error(), "request timed out") {
+		t.Fatalf("non-not-found download error = %v, want timeout error", err)
 	}
 }
 

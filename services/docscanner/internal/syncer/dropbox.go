@@ -122,6 +122,15 @@ func (s *Syncer) ensureLocalFilesWithClient(
 			}
 		}
 		if err := downloadStoredDocument(ctx, client, document, targetDir, targetPath); err != nil {
+			if strings.Contains(err.Error(), "path/not_found") {
+				s.logger.Warn(
+					"Skipped missing Dropbox file during local backfill",
+					"dropbox_file_id", document.DropboxID,
+					"original_name", document.OriginalName,
+					"error", err,
+				)
+				continue
+			}
 			return err
 		}
 	}
