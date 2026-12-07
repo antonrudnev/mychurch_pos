@@ -1,0 +1,21 @@
+{% extends "admin/base_site.html" %}
+{% load admin_urls %}
+
+{% block content %}
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <div>
+      <label for="id_json_file">JSON-файл</label>
+      <input
+        type="file"
+        name="json_file"
+        id="id_json_file"
+        accept=".json,application/json"
+        required
+      >
+    </div>
+    <div class="submit-row">
+      <input type="submit" value="Импортировать" class="default">
+    </div>
+  </form>
+{% endblock %}
