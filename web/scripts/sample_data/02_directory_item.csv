@@ -1,17 +1,61 @@
-fk__directory_itemtype__handle,name,handle,price,is_active,order_number
-product-icony,ИК-42,ik-42,200,1,209
-product-icony,ИК-75,ik-75,35,1,210
-product-knigi,В-298,v-298,170,1,212
-product-maslo,0506,0506,530,1,214
-product-produkty,А-17,a-17,100,1,217
-product-produkty,А-18,a-18,110,1,218
-product-produkty,А-19,a-19,140,1,219
-product-svechnye-nabory,0123,0123-2,700,1,215
-product-svechnye-nabory,0510,0510-2,2000,1,225
-product-svechnye-nabory,Для домашней молитвы,0123,140,1,207
-product-svechnye-nabory,Сорокоустные,0510,400,1,206
-product-serebro,К-72,k-72,1460,1,213
-product-sluzhebnaya-utvar,0004,0004,50,1,220
-product-sluzhebnaya-utvar,0008,0008,80,1,221
-product-sluzhebnaya-utvar,0394,0394,160,1,223
-product-sluzhebnaya-utvar,Вино,0001,1000,1,208
+fk__directory_itemtype__handle,name,handle,price,order_number,is_active
+treby-1,Таинство Крещения - общее,treby-1-01,,1,1
+treby-1,Таинство Крещения - индивидуальное,treby-1-02,,2,1
+treby-1,Отпевание - очное,treby-1-03,,3,1
+treby-1,Отпевание - заочное,treby-1-04,,4,1
+treby-1,Соборование - общее,treby-1-05,,5,1
+treby-1,Соборование - на дому,treby-1-06,,6,1
+treby-2,Поминoвение годовое - о здравии,treby-2-01,,1,1
+treby-2,Поминовение годовое - о упокоении,treby-2-02,,2,1
+treby-2,Поминовение полугодовое - о здравии,treby-2-03,,3,1
+treby-2,Поминoвение полугодовое - о упокоении,treby-2-04,,4,1
+treby-2,40 литургий - о здравии,treby-2-05,,5,1
+treby-2,40 литургий - о упокоении,treby-2-06,,6,1
+treby-2,О здравии,treby-2-07,,7,1
+treby-2,О упокоении,treby-2-08,,8,1
+treby-2,О здравии - СВО,treby-2-09,,9,1
+treby-2,О упокоении - СВО,treby-2-10,,10,1
+treby-2,О здравии - на Великий Пост,treby-2-11,,11,1
+treby-2,О упокоении - на Великий Пост,treby-2-12,,12,1
+treby-2,Панихида,treby-2-13,,13,1
+treby-2,Панихида в родительский день,treby-2-14,,14,1
+treby-2,Сорокоуст - о здравии,treby-2-15,,15,1
+treby-2,Сорокоуст - о упокоении,treby-2-16,,16,1
+treby-2,Ектиния сугубая,treby-2-17,,17,1
+treby-2,Молебен,treby-2-18,,18,1
+treby-2,Молебен водосвятный,treby-2-20,,19,1
+treby-3,Освящение предметов,treby-2-19,,1,1
+treby-3,Освящение офиса или магазина,treby-3-02,,2,1
+treby-3,Освящение дома или дачи,treby-3-03,,3,1
+treby-3,Освящение квартиры,treby-3-04,,4,1
+treby-3,Освящение автомобиля,treby-3-05,,5,1
+money,Чековая проверка,bank-receipt,0,1,1
+money,Оплата по QR-коду,qr-pay,0,2,1
+money,Пожертвование,donate,0,3,1
+money,Касса (остаток),cash-register,0,4,1
+money,Сейф (размен),cash-deposit,0,5,1
+money,Дано в долг,debt-lend,0,6,1
+money,Возврат долга,debt-repay,0,7,1
+candle,Свеча 20,candle-20,20,1,1
+candle,Свеча 35,candle-35,35,2,1
+candle,Свеча 45,candle-45,45,3,1
+candle,Свеча 55,candle-55,55,4,1
+candle,Свеча 100,candle-100,100,5,1
+candle,Свеча 150,candle-150,150,6,1
+candle,Свеча 200,candle-200,200,7,1
+candle,Свеча 250,candle-250,250,8,1
+staff,Певчий - Всенощное бдение,staff-choir-cantor-1,750,1,1
+staff,Певчий - Литургия,staff-choir-cantor-2,750,2,1
+staff,Певчий - Акафист,staff-choir-cantor-3,500,3,1
+staff,Певчий - Канон в Великий Пост,staff-choir-cantor-4,500,4,1
+staff,Певчий - Венчание,staff-choir-cantor-5,500,5,1
+staff,Певчий - Отпевание с гробом,staff-choir-cantor-6,500,6,1
+staff,Певчий - Соборование,staff-choir-cantor-7,500,7,1
+staff,Чтец - Всенощное бдение,staff-choir-reader-1,300,101,1
+staff,Чтец - Литургия,staff-choir-reader-2,300,102,1
+staff,Чтец - Акафист,staff-choir-reader-3,250,103,1
+staff,Чтец - Канон в Великий Пост,staff-choir-reader-4,250,104,1
+staff,Пономарь - Всенощное бдение,staff-sexton-1,200,201,1
+staff,Пономарь - Литургия,staff-sexton-2,200,202,1
+staff,Пономарь - Акафист,staff-sexton-3,150,203,1
+staff,Пономарь - Канон в Великий Пост,staff-sexton-4,150,204,1

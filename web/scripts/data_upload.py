@@ -1,3 +1,4 @@
+import argparse
 import csv
 import os
 import re
@@ -220,13 +221,24 @@ def import_csv(csv_path: Path, database: str = DEFAULT_DB_ALIAS) -> tuple[int, i
                 skipped += 1
                 continue
 
-            model._base_manager.using(database).create(**values)
+            model._base_manager.using(database).bulk_create([model(**values)])
             inserted += 1
 
     return inserted, skipped
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Upload sample CSV data.")
+    parser.add_argument(
+        "--skip",
+        action="store_true",
+        help="Skip uploading sample data.",
+    )
+    args = parser.parse_args()
+    if args.skip:
+        print("Skipping sample data upload.")
+        return
+
     csv_files = sorted(DATA_DIRECTORY.glob("*.csv"))
     if not csv_files:
         print(f"No CSV files found in {DATA_DIRECTORY}.")
