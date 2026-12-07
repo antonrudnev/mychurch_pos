@@ -59,11 +59,15 @@ func TestMissingLocalDocumentIsRequeuedWithShortBackoff(t *testing.T) {
 	}
 	defer repository.Close()
 
+	triggerCalls := 0
 	worker := &OCRWorker{
 		repository:  repository,
 		downloadDir: root,
 		registry:    parsers.NewRegistry(),
 		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		onMissingFile: func() {
+			triggerCalls++
+		},
 	}
 	document := storage.OCRDocument{
 		ID:           7,
@@ -83,6 +87,9 @@ func TestMissingLocalDocumentIsRequeuedWithShortBackoff(t *testing.T) {
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("processing error %v does not wrap os.ErrNotExist", err)
+	}
+	if triggerCalls != 1 {
+		t.Fatalf("sync trigger calls = %d, want 1", triggerCalls)
 	}
 	if got := retryDelay(failure); got != 5*time.Second {
 		t.Fatalf("missing-file retry delay = %s, want 5s", got)
@@ -107,6 +114,34 @@ func TestMissingLocalDocumentIsRequeuedWithShortBackoff(t *testing.T) {
 	}
 	if status != "downloaded" {
 		t.Fatalf("missing document status = %q, want downloaded", status)
+	}
+}
+
+func TestTriggerSyncPeriodicallyStopsWithContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	calls := make(chan struct{}, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		triggerSyncPeriodically(ctx, func() {
+			select {
+			case calls <- struct{}{}:
+			default:
+			}
+		}, 10*time.Millisecond)
+	}()
+
+	select {
+	case <-calls:
+	case <-time.After(time.Second):
+		cancel()
+		t.Fatal("periodic sync trigger was not called")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("periodic sync trigger did not stop after context cancellation")
 	}
 }
 

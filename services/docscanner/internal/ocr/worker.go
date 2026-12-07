@@ -23,11 +23,12 @@ import (
 )
 
 const (
-	geminiModel      = "gemini-3.5-flash-lite"
-	pollInterval     = 3 * time.Second
-	localFileBackoff = 5 * time.Second
-	geminiBackoff    = 30 * time.Second
-	errorSaveLimit   = 5 * time.Second
+	geminiModel         = "gemini-3.5-flash-lite"
+	pollInterval        = 3 * time.Second
+	localFileBackoff    = 5 * time.Second
+	geminiBackoff       = 30 * time.Second
+	syncTriggerInterval = 90 * time.Second
+	errorSaveLimit      = 5 * time.Second
 )
 
 type failureKind uint8
@@ -86,11 +87,12 @@ func (c genaiModelClient) GenerateContent(
 }
 
 type OCRWorker struct {
-	repository  *storage.Repository
-	model       modelClient
-	downloadDir string
-	registry    *parsers.Registry
-	logger      *slog.Logger
+	repository    *storage.Repository
+	model         modelClient
+	downloadDir   string
+	registry      *parsers.Registry
+	logger        *slog.Logger
+	onMissingFile func()
 }
 
 func NewWorker(
@@ -98,6 +100,7 @@ func NewWorker(
 	repository *storage.Repository,
 	apiKey string,
 	downloadDir string,
+	onMissingFile func(),
 	logger *slog.Logger,
 ) (*OCRWorker, error) {
 	if strings.TrimSpace(apiKey) == "" {
@@ -108,15 +111,19 @@ func NewWorker(
 		return nil, fmt.Errorf("create Gemini client: %w", err)
 	}
 	return &OCRWorker{
-		repository:  repository,
-		model:       genaiModelClient{client: client},
-		downloadDir: downloadDir,
-		registry:    parsers.NewRegistry(),
-		logger:      logger,
+		repository:    repository,
+		model:         genaiModelClient{client: client},
+		downloadDir:   downloadDir,
+		registry:      parsers.NewRegistry(),
+		logger:        logger,
+		onMissingFile: onMissingFile,
 	}, nil
 }
 
 func (w *OCRWorker) Run(ctx context.Context) {
+	if w.onMissingFile != nil {
+		go triggerSyncPeriodically(ctx, w.onMissingFile, syncTriggerInterval)
+	}
 	for {
 		if ctx.Err() != nil {
 			return
@@ -176,6 +183,19 @@ func (w *OCRWorker) Run(ctx context.Context) {
 			"document_id", document.ID,
 			"document_type", document.DocumentType,
 		)
+	}
+}
+
+func triggerSyncPeriodically(ctx context.Context, trigger func(), interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			trigger()
+		}
 	}
 }
 
@@ -247,6 +267,9 @@ func (w *OCRWorker) process(ctx context.Context, document storage.OCRDocument) e
 	if err != nil {
 		wrappedErr := fmt.Errorf("read document file %q: %w", filePath, err)
 		if errors.Is(err, os.ErrNotExist) {
+			if w.onMissingFile != nil {
+				w.onMissingFile()
+			}
 			return retryableError(wrappedErr)
 		}
 		return fileError(wrappedErr)
