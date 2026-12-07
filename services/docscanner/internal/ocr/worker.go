@@ -23,10 +23,11 @@ import (
 )
 
 const (
-	geminiModel    = "gemini-3.5-flash-lite"
-	pollInterval   = 3 * time.Second
-	geminiBackoff  = 30 * time.Second
-	errorSaveLimit = 5 * time.Second
+	geminiModel      = "gemini-3.5-flash-lite"
+	pollInterval     = 3 * time.Second
+	localFileBackoff = 5 * time.Second
+	geminiBackoff    = 30 * time.Second
+	errorSaveLimit   = 5 * time.Second
 )
 
 type failureKind uint8
@@ -164,7 +165,7 @@ func (w *OCRWorker) Run(ctx context.Context) {
 				return
 			}
 			if processingErr.kind == geminiFailure || processingErr.kind == retryableFailure {
-				if !wait(ctx, geminiBackoff) {
+				if !wait(ctx, retryDelay(processingErr)) {
 					return
 				}
 			}
@@ -176,6 +177,13 @@ func (w *OCRWorker) Run(ctx context.Context) {
 			"document_type", document.DocumentType,
 		)
 	}
+}
+
+func retryDelay(failure *processingError) time.Duration {
+	if errors.Is(failure, os.ErrNotExist) {
+		return localFileBackoff
+	}
+	return geminiBackoff
 }
 
 func (w *OCRWorker) recordFailure(
@@ -237,7 +245,11 @@ func (w *OCRWorker) process(ctx context.Context, document storage.OCRDocument) e
 	}
 	data, err := os.ReadFile(filePath)
 	if err != nil {
-		return fileError(fmt.Errorf("read document file %q: %w", filePath, err))
+		wrappedErr := fmt.Errorf("read document file %q: %w", filePath, err)
+		if errors.Is(err, os.ErrNotExist) {
+			return retryableError(wrappedErr)
+		}
+		return fileError(wrappedErr)
 	}
 	mimeType := mime.TypeByExtension(filepath.Ext(filePath))
 	if mimeType == "" || mimeType == "application/octet-stream" {
