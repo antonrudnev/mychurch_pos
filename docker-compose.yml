@@ -84,7 +84,7 @@ services:
       DJANGO_SUPERUSER_PASSWORD: ${DJANGO_SUPERUSER_PASSWORD:?Set DJANGO_SUPERUSER_PASSWORD in .env}
     command: >
       sh -c "python manage.py migrate &&
-             python scripts/data_upload.py &&
+             python scripts/data_upload.py --skip &&
              python scripts/ensure_superuser.py &&
              exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 2 --threads 4 --max-requests 500 --max-requests-jitter 50"
 
