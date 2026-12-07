@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"docscanner/internal/config"
 	"docscanner/internal/storage"
@@ -45,7 +46,11 @@ func (c *testFilesClient) DownloadContext(
 	if c.downloadErr != nil {
 		return nil, nil, c.downloadErr
 	}
-	return nil, io.NopCloser(strings.NewReader(c.content)), nil
+	return &files.FileMetadata{
+		Metadata: files.Metadata{Name: filepath.Base(arg.Path)},
+		Id:       arg.Path,
+		Size:     uint64(len(c.content)),
+	}, io.NopCloser(strings.NewReader(c.content)), nil
 }
 
 func TestDownloadUsesASCIIFileIDAndSafeDiskName(t *testing.T) {
@@ -77,7 +82,7 @@ func TestDownloadUsesASCIIFileIDAndSafeDiskName(t *testing.T) {
 	if err := database.Close(); err != nil {
 		t.Fatal(err)
 	}
-	repository, err := storage.Open(ctx, dbPath)
+	repository, err := storage.Open(ctx, "", dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,6 +120,14 @@ func TestDownloadUsesASCIIFileIDAndSafeDiskName(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, candleReport, localName)); err != nil {
 		t.Fatalf("downloaded file not found under safe local name: %v", err)
 	}
+	client.downloadArg = nil
+	client.downloadErr = errors.New("file should not be downloaded again")
+	if err := syncer.downloadFile(ctx, client, candleReport, file); err != nil {
+		t.Fatalf("existing local file should be indexed without downloading: %v", err)
+	}
+	if client.downloadArg != nil {
+		t.Fatal("Dropbox was called for a non-empty local file")
+	}
 
 	var storedName, storedPath, storedDropboxPath string
 	database, err = sql.Open("sqlite", dbPath)
@@ -136,6 +149,97 @@ func TestDownloadUsesASCIIFileIDAndSafeDiskName(t *testing.T) {
 	}
 	if storedDropboxPath != file.PathDisplay {
 		t.Fatalf("stored Dropbox display path = %q, want %q", storedDropboxPath, file.PathDisplay)
+	}
+}
+
+func TestEnsureLocalFilesRecoversDocumentsWithoutReinserting(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "db.sqlite3")
+	database, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = database.Exec(`
+		CREATE TABLE integrations_incomingdocument (
+			id INTEGER PRIMARY KEY,
+			document_type TEXT NOT NULL,
+			dropbox_file_id TEXT NOT NULL UNIQUE,
+			content_hash TEXT NOT NULL,
+			original_name TEXT NOT NULL,
+			dropbox_path TEXT NOT NULL,
+			local_file TEXT NOT NULL,
+			file_size INTEGER NOT NULL,
+			status TEXT NOT NULL,
+			error_message TEXT NOT NULL DEFAULT '',
+			created_at TEXT NOT NULL
+		);
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
+	}
+	repository, err := storage.Open(ctx, "", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+
+	const fileID = "id:recovery-test"
+	const originalName = "report.pdf"
+	const content = "recovered PDF"
+	localName := safeLocalFilename(fileID, originalName)
+	document := storage.IncomingDocument{
+		DocumentType: productReport,
+		DropboxID:    fileID,
+		ContentHash:  "hash",
+		OriginalName: originalName,
+		DropboxPath:  "/reports/report.pdf",
+		LocalFile:    filepath.ToSlash(filepath.Join("dropbox", productReport, localName)),
+		FileSize:     int64(len(content)),
+		CreatedAt:    time.Now().UTC(),
+	}
+	if inserted, err := repository.InsertIncomingDocument(ctx, document); err != nil || !inserted {
+		t.Fatalf("insert document for recovery: inserted=%v error=%v", inserted, err)
+	}
+
+	client := &testFilesClient{content: content}
+	syncer := New(
+		repository,
+		config.Config{DownloadDir: root},
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+	)
+	if err := syncer.ensureLocalFilesWithClient(ctx, client); err != nil {
+		t.Fatal(err)
+	}
+	if client.downloadArg == nil || client.downloadArg.Path != fileID {
+		t.Fatalf("Dropbox download path = %#v, want %q", client.downloadArg, fileID)
+	}
+	targetPath := filepath.Join(root, productReport, localName)
+	got, err := os.ReadFile(targetPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != content {
+		t.Fatalf("recovered file content = %q, want %q", got, content)
+	}
+
+	client.downloadArg = nil
+	client.downloadErr = errors.New("file should not be downloaded again")
+	if err := syncer.ensureLocalFilesWithClient(ctx, client); err != nil {
+		t.Fatal(err)
+	}
+	if client.downloadArg != nil {
+		t.Fatal("Dropbox was called for an already recovered local file")
+	}
+	recent, err := repository.RecentIncomingDocuments(ctx, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recent) != 1 || recent[0].DropboxID != fileID {
+		t.Fatalf("incoming documents after recovery = %#v, want one record", recent)
 	}
 }
 
@@ -175,7 +279,7 @@ func TestSyncFolderPersistsAndReturnsErrors(t *testing.T) {
 	if err := database.Close(); err != nil {
 		t.Fatal(err)
 	}
-	repository, err := storage.Open(ctx, dbPath)
+	repository, err := storage.Open(ctx, "", dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}

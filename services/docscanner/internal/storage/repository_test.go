@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"net/url"
 	"path/filepath"
 	"testing"
 	"time"
@@ -10,14 +11,14 @@ import (
 
 func TestRepositoryQueriesAndInsertsIdempotently(t *testing.T) {
 	ctx := context.Background()
-	repository, err := Open(ctx, filepath.Join(t.TempDir(), "shared.sqlite3"))
+	repository, err := Open(ctx, "", filepath.Join(t.TempDir(), "shared.sqlite3"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	testOCR := func(t *testing.T) {
 		ctx := context.Background()
-		repository, err := Open(ctx, filepath.Join(t.TempDir(), "ocr.sqlite3"))
+		repository, err := Open(ctx, "", filepath.Join(t.TempDir(), "ocr.sqlite3"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -64,11 +65,22 @@ func TestRepositoryQueriesAndInsertsIdempotently(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := repository.InitializeOCRState(ctx); err != nil {
+		var staleStatus string
+		if err := repository.InitializeOCRState(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := repository.db.QueryRow(
+			"SELECT status FROM integrations_incomingdocument WHERE id = 3",
+		).Scan(&staleStatus); err != nil {
+			t.Fatal(err)
+		}
+		if staleStatus != "processing" {
+			t.Fatalf("disabled OCR reset document status to %q, want processing", staleStatus)
+		}
+		if err := repository.InitializeOCRState(ctx, true); err != nil {
 			t.Fatal(err)
 		}
 		var active int
-		var staleStatus string
 		if err := repository.db.QueryRow(`
 			SELECT is_active FROM integrations_ocrintegrationstate WHERE provider = 'gemini'
 		`).Scan(&active); err != nil {
@@ -340,6 +352,17 @@ func TestRepositoryQueriesAndInsertsIdempotently(t *testing.T) {
 	if !inserted {
 		t.Fatal("first insert was ignored")
 	}
+	recent, err := repository.RecentIncomingDocuments(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recent) != 1 || recent[0].DropboxID != document.DropboxID ||
+		recent[0].LocalFile != document.LocalFile || recent[0].FileSize != document.FileSize {
+		t.Fatalf("recent incoming documents = %#v", recent)
+	}
+	if _, err := repository.RecentIncomingDocuments(ctx, 0); err == nil {
+		t.Fatal("expected non-positive recent document limit to fail")
+	}
 	inserted, err = repository.InsertIncomingDocument(ctx, document)
 	if err != nil {
 		t.Fatal(err)
@@ -379,4 +402,78 @@ func TestRepositoryQueriesAndInsertsIdempotently(t *testing.T) {
 		t.Fatalf("failed sync state = (%q, %q)", cursor, lastError)
 	}
 	t.Run("OCRDocumentClaimAndSaveArePersisted", testOCR)
+}
+
+func TestPostgresBindUsesNumberedPlaceholders(t *testing.T) {
+	repository := Repository{dialect: postgresDialect}
+	got := repository.bind(
+		"INSERT INTO sample (first, second, raw_counts) VALUES (?, ?, ?::jsonb)",
+	)
+	const want = "INSERT INTO sample (first, second, raw_counts) VALUES ($1, $2, $3::jsonb)"
+	if got != want {
+		t.Fatalf("bound query = %q, want %q", got, want)
+	}
+}
+
+func TestPostgresDSNUsesSimpleProtocol(t *testing.T) {
+	dsn, err := buildPostgresDSN(
+		"postgresql://user:password@localhost:6543/shared?sslmode=require",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsedURL, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsedURL.Query().Get("default_query_exec_mode") != "simple_protocol" {
+		t.Fatalf("query execution mode = %q, want simple_protocol",
+			parsedURL.Query().Get("default_query_exec_mode"))
+	}
+	if parsedURL.Query().Get("sslmode") != "require" {
+		t.Fatalf("sslmode = %q, want require", parsedURL.Query().Get("sslmode"))
+	}
+}
+
+func TestActiveCatalogQuerySupportsSQLiteBooleanAndPriceTypes(t *testing.T) {
+	ctx := context.Background()
+	repository, err := Open(ctx, "", filepath.Join(t.TempDir(), "catalog.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+
+	_, err = repository.db.Exec(`
+		CREATE TABLE directory_itemtype (
+			id INTEGER PRIMARY KEY,
+			handle TEXT NOT NULL,
+			is_product_group BOOLEAN NOT NULL
+		);
+		CREATE TABLE directory_item (
+			id INTEGER PRIMARY KEY,
+			item_type_id INTEGER NOT NULL,
+			name TEXT NOT NULL,
+			handle TEXT NOT NULL,
+			price NUMERIC,
+			is_active BOOLEAN NOT NULL,
+			order_number INTEGER NOT NULL
+		);
+		INSERT INTO directory_itemtype (id, handle, is_product_group)
+		VALUES (1, 'goods', TRUE), (2, 'candle', FALSE);
+		INSERT INTO directory_item (id, item_type_id, name, handle, price, is_active, order_number)
+		VALUES (1, 1, 'Product', 'product', 12.5, TRUE, 1),
+			(2, 2, 'Candle', 'candle', NULL, TRUE, 2),
+			(3, 1, 'Inactive', 'inactive', 5, FALSE, 3);
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	items, err := repository.ActiveCatalog(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 2 || items[0].Price != 12.5 || items[1].Price != 0 {
+		t.Fatalf("active catalog = %#v, want product and zero-priced candle", items)
+	}
 }

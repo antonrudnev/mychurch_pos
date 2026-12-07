@@ -45,7 +45,6 @@ func run() error {
 	logger.Info(
 		"Starting docscanner",
 		"port", cfg.Port,
-		"db_path", cfg.DBPath,
 		"download_dir", cfg.DownloadDir,
 		"docker", cfg.InDocker,
 	)
@@ -53,25 +52,23 @@ func run() error {
 	rootCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	repository, err := storage.Open(rootCtx, cfg.DBPath)
+	repository, err := storage.Open(rootCtx, cfg.DatabaseURL, cfg.DBPath)
 	if err != nil {
 		return err
 	}
 	defer func() {
 		if err := repository.Close(); err != nil {
-			logger.Error("Close SQLite database", "error", err)
+			logger.Error("Close database", "error", err)
 		}
 	}()
 
-	if err := repository.InitializeOCRState(rootCtx); err != nil {
+	ocrEnabled := cfg.GeminiAPIKey != ""
+	if err := repository.InitializeOCRState(rootCtx, ocrEnabled); err != nil {
 		return fmt.Errorf("initialize OCR integration state: %w", err)
 	}
 	var ocrWorker *ocr.OCRWorker
-	if cfg.GeminiAPIKey == "" {
-		if err := repository.SetMissingGeminiKeyError(rootCtx); err != nil {
-			logger.Error("Could not save missing Gemini API key state", "error", err)
-		}
-		logger.Warn("OCR worker is disabled because GEMINI_API_KEY is not configured")
+	if !ocrEnabled {
+		logger.Info("OCR worker is disabled because GEMINI_API_KEY is not configured")
 	} else {
 		if err := repository.ClearMissingGeminiKeyError(rootCtx); err != nil {
 			logger.Error("Could not clear missing Gemini API key state", "error", err)

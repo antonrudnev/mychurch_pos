@@ -70,11 +70,16 @@ func TestLoadUsesLocalDefaultsAndCreatesDownloadDirectory(t *testing.T) {
 	if err := os.MkdirAll(serviceDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeEnvFile(t, filepath.Join(serviceDir, ".env"), "PORT=8123\nGEMINI_API_KEY=test-key\n")
+	writeEnvFile(
+		t,
+		filepath.Join(serviceDir, ".env"),
+		"PORT=8123\nGEMINI_API_KEY=test-key\nDATABASE_URL=postgres://user:pass@localhost/db\n",
+	)
 
 	for _, key := range []string{
 		"DOCKER_CONTAINER",
 		"PORT",
+		"DATABASE_URL",
 		"DB_PATH",
 		"DOWNLOAD_DIR",
 		"DROPBOX_APP_KEY",
@@ -107,6 +112,9 @@ func TestLoadUsesLocalDefaultsAndCreatesDownloadDirectory(t *testing.T) {
 	}
 	if cfg.GeminiAPIKey != "test-key" {
 		t.Fatalf("Gemini API key = %q, want configured key", cfg.GeminiAPIKey)
+	}
+	if cfg.DatabaseURL != "postgres://user:pass@localhost/db" {
+		t.Fatalf("database URL = %q, want the configured URL", cfg.DatabaseURL)
 	}
 	wantDB := filepath.Join(root, "db_volume", "db.sqlite3")
 	if cfg.DBPath != wantDB {

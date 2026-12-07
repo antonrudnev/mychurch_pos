@@ -99,6 +99,7 @@ services:
       PORT: "8080"
       DB_PATH: /app/db_volume/db.sqlite3
       DOWNLOAD_DIR: /app/downloads
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
       TZ: ${TIME_ZONE:-Asia/Novokuznetsk}
       DROPBOX_APP_KEY: ${DROPBOX_APP_KEY:?Set DROPBOX_APP_KEY in .env}
       DROPBOX_APP_SECRET: ${DROPBOX_APP_SECRET:?Set DROPBOX_APP_SECRET in .env}

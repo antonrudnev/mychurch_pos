@@ -9,18 +9,24 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"time"
 
+	_ "github.com/jackc/pgx/v5/stdlib"
 	_ "modernc.org/sqlite"
 )
 
 type Repository struct {
-	db *sql.DB
+	db      *sql.DB
+	dialect string
 }
 
 const (
 	ocrProvider      = "gemini"
 	missingGeminiKey = "GEMINI_API_KEY не задан в переменных окружения"
+	sqliteDialect    = "sqlite"
+	postgresDialect  = "postgres"
 )
 
 type SyncState struct {
@@ -39,6 +45,34 @@ type IncomingDocument struct {
 	LocalFile    string
 	FileSize     int64
 	CreatedAt    time.Time
+}
+
+func (r *Repository) bind(query string) string {
+	if r.dialect != postgresDialect {
+		return query
+	}
+
+	var builder strings.Builder
+	builder.Grow(len(query))
+	placeholder := 0
+	for _, character := range query {
+		if character == '?' {
+			placeholder++
+			builder.WriteByte('$')
+			builder.WriteString(strconv.Itoa(placeholder))
+		} else {
+			builder.WriteRune(character)
+		}
+	}
+	return builder.String()
+}
+
+func (r *Repository) timestampArg(value time.Time, sqliteFormat string) any {
+	value = value.UTC()
+	if r.dialect == postgresDialect {
+		return value
+	}
+	return value.Format(sqliteFormat)
 }
 
 type OCRDocument struct {
@@ -64,26 +98,60 @@ type IncomingTransaction struct {
 	RawCounts  []byte
 }
 
-func Open(ctx context.Context, dbPath string) (*Repository, error) {
-	if dbPath == "" {
-		return nil, errors.New("database path is empty")
+func Open(ctx context.Context, databaseURL, dbPath string) (*Repository, error) {
+	var (
+		db      *sql.DB
+		dialect string
+		err     error
+	)
+	if databaseURL != "" {
+		dsn, dsnErr := buildPostgresDSN(databaseURL)
+		if dsnErr != nil {
+			return nil, dsnErr
+		}
+		db, err = sql.Open("pgx", dsn)
+		if err != nil {
+			return nil, fmt.Errorf("open PostgreSQL database: %w", err)
+		}
+		db.SetMaxOpenConns(5)
+		db.SetMaxIdleConns(2)
+		db.SetConnMaxLifetime(5 * time.Minute)
+		dialect = postgresDialect
+	} else {
+		if dbPath == "" {
+			return nil, errors.New("database path is empty")
+		}
+		if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+			return nil, fmt.Errorf("create database directory: %w", err)
+		}
+		db, err = sql.Open("sqlite", buildDSN(dbPath))
+		if err != nil {
+			return nil, fmt.Errorf("open SQLite database: %w", err)
+		}
+		db.SetMaxOpenConns(1)
+		db.SetMaxIdleConns(1)
+		dialect = sqliteDialect
 	}
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
-		return nil, fmt.Errorf("create database directory: %w", err)
-	}
-
-	db, err := sql.Open("sqlite", buildDSN(dbPath))
-	if err != nil {
-		return nil, fmt.Errorf("open SQLite database: %w", err)
-	}
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
 
 	if err := db.PingContext(ctx); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("connect to SQLite database: %w", err)
+		return nil, fmt.Errorf("connect to %s database: %w", dialect, err)
 	}
-	return &Repository{db: db}, nil
+	return &Repository{db: db, dialect: dialect}, nil
+}
+
+func buildPostgresDSN(databaseURL string) (string, error) {
+	parsedURL, err := url.Parse(databaseURL)
+	if err != nil {
+		return "", fmt.Errorf("parse PostgreSQL database URL: %w", err)
+	}
+	if parsedURL.Scheme != "postgres" && parsedURL.Scheme != "postgresql" {
+		return "", fmt.Errorf("unsupported database URL scheme %q", parsedURL.Scheme)
+	}
+	query := parsedURL.Query()
+	query.Set("default_query_exec_mode", "simple_protocol")
+	parsedURL.RawQuery = query.Encode()
+	return parsedURL.String(), nil
 }
 
 func (r *Repository) Close() error {
@@ -91,12 +159,12 @@ func (r *Repository) Close() error {
 }
 
 func (r *Repository) ActiveSyncStates(ctx context.Context) ([]SyncState, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.QueryContext(ctx, r.bind(`
 		SELECT id, document_type, folder_path, cursor
 		FROM integrations_documentsyncstate
-		WHERE is_active = 1
+		WHERE is_active = TRUE
 		ORDER BY id
-	`)
+	`))
 	if err != nil {
 		return nil, fmt.Errorf("query active Dropbox folders: %w", err)
 	}
@@ -127,11 +195,11 @@ func (r *Repository) UpdateSyncSuccess(
 	cursor string,
 	syncedAt time.Time,
 ) error {
-	_, err := r.db.ExecContext(ctx, `
+	_, err := r.db.ExecContext(ctx, r.bind(`
 		UPDATE integrations_documentsyncstate
 		SET cursor = ?, last_synced_at = ?, last_error = ''
 		WHERE id = ?
-	`, cursor, syncedAt.UTC().Format(time.RFC3339Nano), id)
+	`), cursor, r.timestampArg(syncedAt, time.RFC3339Nano), id)
 	if err != nil {
 		return fmt.Errorf("update successful sync state %d: %w", id, err)
 	}
@@ -139,11 +207,11 @@ func (r *Repository) UpdateSyncSuccess(
 }
 
 func (r *Repository) UpdateSyncError(ctx context.Context, id int64, syncErr error) error {
-	_, err := r.db.ExecContext(ctx, `
+	_, err := r.db.ExecContext(ctx, r.bind(`
 		UPDATE integrations_documentsyncstate
 		SET last_error = ?
 		WHERE id = ?
-	`, syncErr.Error(), id)
+	`), syncErr.Error(), id)
 	if err != nil {
 		return fmt.Errorf("update failed sync state %d: %w", id, err)
 	}
@@ -157,8 +225,8 @@ func (r *Repository) InsertIncomingDocument(
 	if document.FileSize < 0 {
 		return false, fmt.Errorf("invalid file size %d", document.FileSize)
 	}
-	result, err := r.db.ExecContext(ctx, `
-		INSERT OR IGNORE INTO integrations_incomingdocument (
+	result, err := r.db.ExecContext(ctx, r.bind(`
+		INSERT INTO integrations_incomingdocument (
 			document_type,
 			dropbox_file_id,
 			content_hash,
@@ -170,7 +238,8 @@ func (r *Repository) InsertIncomingDocument(
 			error_message,
 			created_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, 'downloaded', '', ?)
-	`,
+		ON CONFLICT (dropbox_file_id) DO NOTHING
+	`),
 		document.DocumentType,
 		document.DropboxID,
 		document.ContentHash,
@@ -178,7 +247,7 @@ func (r *Repository) InsertIncomingDocument(
 		document.DropboxPath,
 		document.LocalFile,
 		document.FileSize,
-		document.CreatedAt.UTC().Format(time.RFC3339Nano),
+		r.timestampArg(document.CreatedAt, time.RFC3339Nano),
 	)
 	if err != nil {
 		return false, fmt.Errorf("insert incoming document %q: %w", document.DropboxID, err)
@@ -190,26 +259,68 @@ func (r *Repository) InsertIncomingDocument(
 	return inserted > 0, nil
 }
 
-func (r *Repository) InitializeOCRState(ctx context.Context) error {
+func (r *Repository) RecentIncomingDocuments(
+	ctx context.Context,
+	limit int,
+) ([]IncomingDocument, error) {
+	if limit <= 0 {
+		return nil, fmt.Errorf("document limit must be positive, got %d", limit)
+	}
+	rows, err := r.db.QueryContext(ctx, r.bind(`
+		SELECT document_type, dropbox_file_id, original_name, dropbox_path, local_file, file_size
+		FROM integrations_incomingdocument
+		ORDER BY created_at DESC
+		LIMIT ?
+	`), limit)
+	if err != nil {
+		return nil, fmt.Errorf("query recent incoming documents: %w", err)
+	}
+	defer rows.Close()
+
+	var documents []IncomingDocument
+	for rows.Next() {
+		var document IncomingDocument
+		if err := rows.Scan(
+			&document.DocumentType,
+			&document.DropboxID,
+			&document.OriginalName,
+			&document.DropboxPath,
+			&document.LocalFile,
+			&document.FileSize,
+		); err != nil {
+			return nil, fmt.Errorf("read recent incoming document: %w", err)
+		}
+		documents = append(documents, document)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate recent incoming documents: %w", err)
+	}
+	return documents, nil
+}
+
+func (r *Repository) InitializeOCRState(ctx context.Context, ocrEnabled bool) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin OCR state initialization: %w", err)
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.ExecContext(ctx, `
-		INSERT OR IGNORE INTO integrations_ocrintegrationstate (
+	if _, err := tx.ExecContext(ctx, r.bind(`
+		INSERT INTO integrations_ocrintegrationstate (
 			provider, is_active, last_processed_at, last_error
-		) VALUES (?, 1, NULL, '')
-	`, ocrProvider); err != nil {
+		) VALUES (?, TRUE, NULL, '')
+		ON CONFLICT (provider) DO NOTHING
+	`), ocrProvider); err != nil {
 		return fmt.Errorf("ensure Gemini OCR integration state: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE integrations_incomingdocument
-		SET status = 'downloaded'
-		WHERE status = 'processing'
-	`); err != nil {
-		return fmt.Errorf("reset interrupted OCR documents: %w", err)
+	if ocrEnabled {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE integrations_incomingdocument
+			SET status = 'downloaded'
+			WHERE status = 'processing'
+		`); err != nil {
+			return fmt.Errorf("reset interrupted OCR documents: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit OCR state initialization: %w", err)
@@ -218,23 +329,23 @@ func (r *Repository) InitializeOCRState(ctx context.Context) error {
 }
 
 func (r *Repository) OCRIntegrationActive(ctx context.Context) (bool, error) {
-	var active int
-	if err := r.db.QueryRowContext(ctx, `
+	var active bool
+	if err := r.db.QueryRowContext(ctx, r.bind(`
 		SELECT is_active
 		FROM integrations_ocrintegrationstate
 		WHERE provider = ?
-	`, ocrProvider).Scan(&active); err != nil {
+	`), ocrProvider).Scan(&active); err != nil {
 		return false, fmt.Errorf("read Gemini OCR integration status: %w", err)
 	}
-	return active == 1, nil
+	return active, nil
 }
 
 func (r *Repository) SetOCRIntegrationError(ctx context.Context, message string) error {
-	if _, err := r.db.ExecContext(ctx, `
+	if _, err := r.db.ExecContext(ctx, r.bind(`
 		UPDATE integrations_ocrintegrationstate
 		SET last_error = ?
 		WHERE provider = ?
-	`, message, ocrProvider); err != nil {
+	`), message, ocrProvider); err != nil {
 		return fmt.Errorf("save Gemini OCR integration error: %w", err)
 	}
 	return nil
@@ -245,22 +356,22 @@ func (r *Repository) SetMissingGeminiKeyError(ctx context.Context) error {
 }
 
 func (r *Repository) ClearMissingGeminiKeyError(ctx context.Context) error {
-	if _, err := r.db.ExecContext(ctx, `
+	if _, err := r.db.ExecContext(ctx, r.bind(`
 		UPDATE integrations_ocrintegrationstate
 		SET last_error = ''
 		WHERE provider = ? AND last_error = ?
-	`, ocrProvider, missingGeminiKey); err != nil {
+	`), ocrProvider, missingGeminiKey); err != nil {
 		return fmt.Errorf("clear missing Gemini API key error: %w", err)
 	}
 	return nil
 }
 
 func (r *Repository) ClearOCRIntegrationError(ctx context.Context) error {
-	if _, err := r.db.ExecContext(ctx, `
+	if _, err := r.db.ExecContext(ctx, r.bind(`
 		UPDATE integrations_ocrintegrationstate
 		SET last_error = ''
 		WHERE provider = ?
-	`, ocrProvider); err != nil {
+	`), ocrProvider); err != nil {
 		return fmt.Errorf("clear Gemini OCR integration error: %w", err)
 	}
 	return nil
@@ -269,10 +380,10 @@ func (r *Repository) ClearOCRIntegrationError(ctx context.Context) error {
 func (r *Repository) ActiveCatalog(ctx context.Context) ([]CatalogItem, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT i.id, LOWER(it.handle) AS item_type, i.name, i.handle,
-			COALESCE(CAST(i.price AS REAL), 0) AS price
+			COALESCE(CAST(i.price AS DOUBLE PRECISION), 0) AS price
 		FROM directory_item i
 		INNER JOIN directory_itemtype it ON i.item_type_id = it.id
-		WHERE i.is_active = 1 AND (LOWER(it.handle) = 'candle' OR it.is_product_group = 1)
+		WHERE i.is_active = TRUE AND (LOWER(it.handle) = 'candle' OR it.is_product_group = TRUE)
 		ORDER BY i.order_number ASC, i.name ASC
 	`)
 	if err != nil {
@@ -296,7 +407,11 @@ func (r *Repository) ActiveCatalog(ctx context.Context) ([]CatalogItem, error) {
 
 func (r *Repository) ClaimNextOCRDocument(ctx context.Context) (*OCRDocument, error) {
 	var document OCRDocument
-	err := r.db.QueryRowContext(ctx, `
+	lockClause := ""
+	if r.dialect == postgresDialect {
+		lockClause = "FOR UPDATE SKIP LOCKED"
+	}
+	query := fmt.Sprintf(`
 		UPDATE integrations_incomingdocument
 		SET status = 'processing'
 		WHERE id = (
@@ -304,10 +419,16 @@ func (r *Repository) ClaimNextOCRDocument(ctx context.Context) (*OCRDocument, er
 			FROM integrations_incomingdocument
 			WHERE status = 'downloaded'
 			ORDER BY created_at ASC
+			%s
 			LIMIT 1
 		)
 		RETURNING id, document_type, local_file
-	`).Scan(&document.ID, &document.DocumentType, &document.LocalFile)
+	`, lockClause)
+	err := r.db.QueryRowContext(ctx, r.bind(query)).Scan(
+		&document.ID,
+		&document.DocumentType,
+		&document.LocalFile,
+	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -318,11 +439,11 @@ func (r *Repository) ClaimNextOCRDocument(ctx context.Context) (*OCRDocument, er
 }
 
 func (r *Repository) RetryOCRDocument(ctx context.Context, documentID int64) error {
-	if _, err := r.db.ExecContext(ctx, `
+	if _, err := r.db.ExecContext(ctx, r.bind(`
 		UPDATE integrations_incomingdocument
 		SET status = 'downloaded', error_message = ''
 		WHERE id = ?
-	`, documentID); err != nil {
+	`), documentID); err != nil {
 		return fmt.Errorf("return OCR document %d to queue: %w", documentID, err)
 	}
 	return nil
@@ -333,11 +454,11 @@ func (r *Repository) MarkOCRDocumentError(
 	documentID int64,
 	message string,
 ) error {
-	if _, err := r.db.ExecContext(ctx, `
+	if _, err := r.db.ExecContext(ctx, r.bind(`
 		UPDATE integrations_incomingdocument
 		SET status = 'error', error_message = ?
 		WHERE id = ?
-	`, message, documentID); err != nil {
+	`), message, documentID); err != nil {
 		return fmt.Errorf("mark OCR document %d as error: %w", documentID, err)
 	}
 	return nil
@@ -354,12 +475,17 @@ func (r *Repository) SaveOCRTransactions(
 	}
 	defer tx.Rollback()
 
-	const insertSQL = `
+	rawCountsPlaceholder := "?"
+	if r.dialect == postgresDialect {
+		rawCountsPlaceholder += "::jsonb"
+	}
+	insertSQL := fmt.Sprintf(`
 		INSERT INTO transactions_incomingtransaction (
 			document_id, report_date, row_number, item_id, price, quantity,
 			raw_name, raw_counts, transaction_id, processed_by_id, is_deleted, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?)
-	`
+		) VALUES (?, ?, ?, ?, ?, ?, ?, %s, NULL, NULL, FALSE, ?)
+	`, rawCountsPlaceholder)
+	insertSQL = r.bind(insertSQL)
 	for index, row := range transactions {
 		var reportDate any
 		if row.ReportDate != "" {
@@ -380,23 +506,23 @@ func (r *Repository) SaveOCRTransactions(
 			row.Quantity,
 			row.RawName,
 			string(row.RawCounts),
-			time.Now().UTC().Format("2006-01-02 15:04:05.000000"),
+			r.timestampArg(time.Now(), "2006-01-02 15:04:05.000000"),
 		); err != nil {
 			return fmt.Errorf("insert OCR row %d for document %d: %w", index+1, documentID, err)
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `
+	if _, err := tx.ExecContext(ctx, r.bind(`
 		UPDATE integrations_incomingdocument
 		SET status = 'processed', error_message = ''
 		WHERE id = ?
-	`, documentID); err != nil {
+	`), documentID); err != nil {
 		return fmt.Errorf("mark OCR document %d as processed: %w", documentID, err)
 	}
-	if _, err := tx.ExecContext(ctx, `
+	if _, err := tx.ExecContext(ctx, r.bind(`
 		UPDATE integrations_ocrintegrationstate
 		SET last_processed_at = ?, last_error = ''
 		WHERE provider = ?
-	`, time.Now().UTC().Format("2006-01-02 15:04:05.000000"), ocrProvider); err != nil {
+	`), r.timestampArg(time.Now(), "2006-01-02 15:04:05.000000"), ocrProvider); err != nil {
 		return fmt.Errorf("update Gemini OCR integration success: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

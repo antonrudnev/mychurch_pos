@@ -12,6 +12,7 @@ import (
 
 type Config struct {
 	Port             string
+	DatabaseURL      string
 	DBPath           string
 	DownloadDir      string
 	DropboxAppKey    string
@@ -72,6 +73,7 @@ func Load() (Config, error) {
 
 	return Config{
 		Port:             port,
+		DatabaseURL:      strings.TrimSpace(os.Getenv("DATABASE_URL")),
 		DBPath:           dbPath,
 		DownloadDir:      downloadDir,
 		DropboxAppKey:    strings.TrimSpace(os.Getenv("DROPBOX_APP_KEY")),

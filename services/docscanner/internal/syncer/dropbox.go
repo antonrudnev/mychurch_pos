@@ -59,30 +59,73 @@ func (s *Syncer) SyncAll(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load active Dropbox folders: %w", err)
 	}
+	var syncErrors []error
 	if len(states) == 0 {
 		s.logger.Info("No active Dropbox folders to synchronize")
-		return nil
+	} else {
+		var wg sync.WaitGroup
+		errorsCh := make(chan error, len(states))
+		for _, state := range states {
+			state := state
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if err := s.syncFolder(ctx, state); err != nil {
+					errorsCh <- err
+				}
+			}()
+		}
+		wg.Wait()
+		close(errorsCh)
+		for err := range errorsCh {
+			syncErrors = append(syncErrors, err)
+		}
 	}
-
-	var wg sync.WaitGroup
-	errorsCh := make(chan error, len(states))
-	for _, state := range states {
-		state := state
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if err := s.syncFolder(ctx, state); err != nil {
-				errorsCh <- err
-			}
-		}()
-	}
-	wg.Wait()
-	close(errorsCh)
-	var syncErrors []error
-	for err := range errorsCh {
+	if err := s.ensureLocalFiles(ctx); err != nil {
 		syncErrors = append(syncErrors, err)
 	}
 	return errors.Join(syncErrors...)
+}
+
+func (s *Syncer) ensureLocalFiles(ctx context.Context) error {
+	return s.ensureLocalFilesWithClient(ctx, nil)
+}
+
+func (s *Syncer) ensureLocalFilesWithClient(
+	ctx context.Context,
+	client contextFilesClient,
+) error {
+	documents, err := s.repository.RecentIncomingDocuments(ctx, 200)
+	if err != nil {
+		return err
+	}
+
+	for _, document := range documents {
+		targetDir, targetPath, err := localPathForDocument(s.config.DownloadDir, document)
+		if err != nil {
+			return err
+		}
+		info, err := os.Stat(targetPath)
+		switch {
+		case err == nil && info.IsDir():
+			return fmt.Errorf("local document path %q is a directory", targetPath)
+		case err == nil && info.Size() > 0:
+			continue
+		case err != nil && !errors.Is(err, os.ErrNotExist):
+			return fmt.Errorf("inspect local document %q: %w", targetPath, err)
+		}
+
+		if client == nil {
+			client, err = s.filesClient(ctx)
+			if err != nil {
+				return fmt.Errorf("create Dropbox client for local file recovery: %w", err)
+			}
+		}
+		if err := downloadStoredDocument(ctx, client, document, targetDir, targetPath); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Syncer) syncFolder(ctx context.Context, state storage.SyncState) error {
@@ -216,6 +259,9 @@ func (s *Syncer) downloadFile(
 	if file.Size > uint64(^uint64(0)>>1) {
 		return fmt.Errorf("file %q is too large to store", file.Name)
 	}
+	if documentType != productReport && documentType != candleReport {
+		return fmt.Errorf("unsupported document type %q", documentType)
+	}
 
 	displayPath := file.PathDisplay
 	if displayPath == "" {
@@ -225,9 +271,117 @@ func (s *Syncer) downloadFile(
 		displayPath = file.Name
 	}
 
-	_, content, err := client.DownloadContext(ctx, files.NewDownloadArg(file.Id))
+	targetDir := filepath.Join(s.config.DownloadDir, documentType)
+	localName := safeLocalFilename(file.Id, file.Name)
+	targetPath := filepath.Join(targetDir, localName)
+	info, err := os.Stat(targetPath)
+	switch {
+	case err == nil && info.IsDir():
+		return fmt.Errorf("local document path %q is a directory", targetPath)
+	case err == nil && info.Size() > 0:
+		return s.insertIncomingDocument(
+			ctx, documentType, file, displayPath, localName, int64(file.Size),
+		)
+	case err != nil && !errors.Is(err, os.ErrNotExist):
+		return fmt.Errorf("inspect local document %q: %w", targetPath, err)
+	}
+
+	if _, err := downloadToPath(
+		ctx, client, file.Id, file.Name, &file.Size, targetDir, targetPath,
+	); err != nil {
+		return err
+	}
+	return s.insertIncomingDocument(
+		ctx, documentType, file, displayPath, localName, int64(file.Size),
+	)
+}
+
+func (s *Syncer) insertIncomingDocument(
+	ctx context.Context,
+	documentType string,
+	file *files.FileMetadata,
+	displayPath string,
+	localName string,
+	fileSize int64,
+) error {
+	localFile := filepath.ToSlash(filepath.Join("dropbox", documentType, localName))
+	_, err := s.repository.InsertIncomingDocument(ctx, storage.IncomingDocument{
+		DocumentType: documentType,
+		DropboxID:    file.Id,
+		ContentHash:  file.ContentHash,
+		OriginalName: file.Name,
+		DropboxPath:  displayPath,
+		LocalFile:    localFile,
+		FileSize:     fileSize,
+		CreatedAt:    time.Now().UTC(),
+	})
 	if err != nil {
-		return fmt.Errorf("download Dropbox file %q (%s): %w", file.Name, file.Id, err)
+		return err
+	}
+	return nil
+}
+
+func localPathForDocument(downloadDir string, document storage.IncomingDocument) (string, string, error) {
+	if document.DropboxID == "" {
+		return "", "", errors.New("incoming document has no Dropbox file ID")
+	}
+	if document.DocumentType != productReport && document.DocumentType != candleReport {
+		return "", "", fmt.Errorf("unsupported document type %q", document.DocumentType)
+	}
+	localName := safeLocalFilename(document.DropboxID, document.OriginalName)
+	expectedLocalFile := filepath.ToSlash(
+		filepath.Join("dropbox", document.DocumentType, localName),
+	)
+	if document.LocalFile != expectedLocalFile {
+		return "", "", fmt.Errorf(
+			"incoming document %q has unexpected local path %q",
+			document.DropboxID,
+			document.LocalFile,
+		)
+	}
+	targetDir := filepath.Join(downloadDir, document.DocumentType)
+	return targetDir, filepath.Join(targetDir, localName), nil
+}
+
+func downloadStoredDocument(
+	ctx context.Context,
+	client contextFilesClient,
+	document storage.IncomingDocument,
+	targetDir string,
+	targetPath string,
+) error {
+	if _, err := downloadToPath(
+		ctx,
+		client,
+		document.DropboxID,
+		document.OriginalName,
+		nil,
+		targetDir,
+		targetPath,
+	); err != nil {
+		return err
+	}
+	return nil
+}
+
+func downloadToPath(
+	ctx context.Context,
+	client contextFilesClient,
+	fileID string,
+	fileName string,
+	expectedSize *uint64,
+	targetDir string,
+	targetPath string,
+) (int64, error) {
+	metadata, content, err := client.DownloadContext(ctx, files.NewDownloadArg(fileID))
+	if err != nil {
+		if content != nil {
+			_ = content.Close()
+		}
+		return 0, fmt.Errorf("download Dropbox file %q (%s): %w", fileName, fileID, err)
+	}
+	if content == nil {
+		return 0, fmt.Errorf("Dropbox returned no content for file %q (%s)", fileName, fileID)
 	}
 	contentClosed := false
 	defer func() {
@@ -235,16 +389,26 @@ func (s *Syncer) downloadFile(
 			_ = content.Close()
 		}
 	}()
-
-	targetDir := filepath.Join(s.config.DownloadDir, documentType)
-	if err := os.MkdirAll(targetDir, 0o755); err != nil {
-		return fmt.Errorf("create download directory for %q: %w", file.Name, err)
+	if metadata == nil || metadata.Id != fileID {
+		return 0, fmt.Errorf("Dropbox returned unexpected metadata for file %q (%s)", fileName, fileID)
 	}
-	localName := safeLocalFilename(file.Id, file.Name)
-	targetPath := filepath.Join(targetDir, localName)
+	if metadata.Size > uint64(^uint64(0)>>1) {
+		return 0, fmt.Errorf("file %q is too large to store", fileName)
+	}
+	if expectedSize != nil && metadata.Size != *expectedSize {
+		return 0, fmt.Errorf(
+			"Dropbox file %q changed size during download: got %d, expected %d",
+			fileName,
+			metadata.Size,
+			*expectedSize,
+		)
+	}
+	if err := os.MkdirAll(targetDir, 0o755); err != nil {
+		return 0, fmt.Errorf("create download directory for %q: %w", fileName, err)
+	}
 	tempFile, err := os.CreateTemp(targetDir, ".docscanner-*.tmp")
 	if err != nil {
-		return fmt.Errorf("create temporary file for %q: %w", file.Name, err)
+		return 0, fmt.Errorf("create temporary file for %q: %w", fileName, err)
 	}
 	tempPath := tempFile.Name()
 	defer os.Remove(tempPath)
@@ -252,49 +416,51 @@ func (s *Syncer) downloadFile(
 	written, copyErr := io.Copy(tempFile, content)
 	if copyErr != nil {
 		_ = tempFile.Close()
-		return fmt.Errorf("write downloaded file %q: %w", file.Name, copyErr)
+		return 0, fmt.Errorf("write downloaded file %q: %w", fileName, copyErr)
 	}
 	if err := content.Close(); err != nil {
 		contentClosed = true
 		_ = tempFile.Close()
-		return fmt.Errorf("close downloaded content for %q: %w", file.Name, err)
+		return 0, fmt.Errorf("close downloaded content for %q: %w", fileName, err)
 	}
 	contentClosed = true
-	if uint64(written) != file.Size {
+	if uint64(written) != metadata.Size {
 		_ = tempFile.Close()
-		return fmt.Errorf(
+		return 0, fmt.Errorf(
 			"downloaded file %q has size %d, Dropbox reported %d",
-			file.Name,
+			fileName,
 			written,
-			file.Size,
+			metadata.Size,
 		)
 	}
 	if err := tempFile.Sync(); err != nil {
 		_ = tempFile.Close()
-		return fmt.Errorf("sync downloaded file %q to disk: %w", file.Name, err)
+		return 0, fmt.Errorf("sync downloaded file %q to disk: %w", fileName, err)
 	}
 	if err := tempFile.Close(); err != nil {
-		return fmt.Errorf("close downloaded file %q: %w", file.Name, err)
-	}
-	if err := os.Rename(tempPath, targetPath); err != nil {
-		return fmt.Errorf("move downloaded file %q into place: %w", file.Name, err)
+		return 0, fmt.Errorf("close downloaded file %q: %w", fileName, err)
 	}
 
-	localFile := filepath.ToSlash(filepath.Join("dropbox", documentType, localName))
-	_, err = s.repository.InsertIncomingDocument(ctx, storage.IncomingDocument{
-		DocumentType: documentType,
-		DropboxID:    file.Id,
-		ContentHash:  file.ContentHash,
-		OriginalName: file.Name,
-		DropboxPath:  displayPath,
-		LocalFile:    localFile,
-		FileSize:     written,
-		CreatedAt:    time.Now().UTC(),
-	})
-	if err != nil {
-		return err
+	if info, err := os.Stat(targetPath); err == nil {
+		if info.IsDir() {
+			return 0, fmt.Errorf("local document path %q is a directory", targetPath)
+		}
+		if info.Size() > 0 {
+			return written, nil
+		}
+		if err := os.Remove(targetPath); err != nil {
+			return 0, fmt.Errorf("remove empty local document %q: %w", targetPath, err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return 0, fmt.Errorf("inspect local document %q: %w", targetPath, err)
 	}
-	return nil
+	if err := os.Rename(tempPath, targetPath); err != nil {
+		if info, statErr := os.Stat(targetPath); statErr == nil && !info.IsDir() && info.Size() > 0 {
+			return written, nil
+		}
+		return 0, fmt.Errorf("move downloaded file %q into place: %w", fileName, err)
+	}
+	return written, nil
 }
 
 func normalizedDropboxPath(path string) string {
