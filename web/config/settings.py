@@ -104,7 +104,8 @@ else:
 SESSION_ENGINE = "django.contrib.sessions.backends.cache"
 SESSION_CACHE_ALIAS = "default"
 
-CACHALOT_TIMEOUT = 86400 if REDIS_URL else 300
+# 172800 = 48h
+CACHALOT_TIMEOUT = 172800 if REDIS_URL else 300
 CACHALOT_UNCACHABLE_TABLES = frozenset({
     'django_migrations',
     'integrations_documentsyncstate',
