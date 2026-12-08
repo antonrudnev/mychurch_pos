@@ -24,7 +24,7 @@ from django.urls import include, path, re_path, reverse_lazy
 from django.utils._os import safe_join
 
 from config import settings
-from config.views import register_view, welcome_landing_view
+from config.views import register_view, sync_incoming_cache_api, welcome_landing_view
 
 
 @login_required
@@ -71,6 +71,7 @@ urlpatterns = [
     path('integrations/', include('integrations.urls')),
     path('transactions/', include('transactions.urls')),
     path('reports/', include('reports.urls')),
+    path("api/sync-incoming-cache/", sync_incoming_cache_api, name="sync_incoming_cache_api"),
     re_path(r"^media/(?P<path>.*)$", protected_media),
 ]
 

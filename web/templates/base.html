@@ -285,6 +285,39 @@
     })();
 </script>
 
+{% if user.is_authenticated %}
+  {% if perms.transactions.view_incomingtransaction %}
+  <script>
+  document.addEventListener("DOMContentLoaded", function () {
+      const now = Date.now();
+      const lastCheck = Number(sessionStorage.getItem("lastIncomingSync") || 0);
+
+      // Не дергаем базу чаще, чем раз в 10 секунд при быстрой навигации
+      if (now - lastCheck < 10000) return;
+      sessionStorage.setItem("lastIncomingSync", String(now));
+
+      const csrfToken = document.querySelector("[name=csrfmiddlewaretoken]")?.value || "";
+
+      fetch("{% url 'sync_incoming_cache_api' %}", {
+          method: "POST",
+          headers: {
+              "X-CSRFToken": csrfToken,
+              "Accept": "application/json"
+          }
+      })
+      .then(res => res.ok ? res.json() : null)
+      .then(data => {
+          if (data && data.updated) {
+              window.dispatchEvent(new CustomEvent("incomingCacheInvalidated"));
+          }
+      })
+      .catch(() => {});
+  });
+  </script>
+  {% endif %}
+{% endif %}
+
 {% block extra_js %}{% endblock %}
+
 </body>
 </html>
