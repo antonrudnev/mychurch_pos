@@ -9,7 +9,7 @@ services:
   nginx-proxy:
     image: nginxproxy/nginx-proxy:1.6.0
     container_name: nginx-proxy
-    restart: always
+    restart: unless-stopped
     depends_on:
       default-cert:
         condition: service_completed_successfully
@@ -26,7 +26,7 @@ services:
     profiles:
       - dns-01
     build: ./docker/acme-dynu
-    restart: always
+    restart: unless-stopped
     depends_on:
       - nginx-proxy
     environment:
@@ -44,7 +44,7 @@ services:
     profiles:
       - http-01
     image: nginxproxy/acme-companion:2.4.0
-    restart: always
+    restart: unless-stopped
     depends_on:
       - nginx-proxy
     environment:
@@ -59,7 +59,7 @@ services:
 
   web:
     build: ./web
-    restart: always
+    restart: unless-stopped
     mem_limit: 380m
     memswap_limit: 800m
     env_file: .env
@@ -90,7 +90,7 @@ services:
 
   docscanner:
     image: ghcr.io/antonrudnev/mychurch-docscanner:latest
-    restart: always
+    restart: unless-stopped
     mem_limit: 64m
     volumes:
       - ./db_volume:/app/db_volume
@@ -109,6 +109,11 @@ services:
       VIRTUAL_PATH: /webhook
       VIRTUAL_DEST: /webhook
       VIRTUAL_PORT: "8080"
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: redis-server --save "" --appendonly no --maxmemory 64mb --maxmemory-policy allkeys-lru
 
 volumes:
   certs:
