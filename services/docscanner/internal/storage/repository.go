@@ -23,10 +23,13 @@ type Repository struct {
 }
 
 const (
-	ocrProvider      = "gemini"
-	missingGeminiKey = "GEMINI_API_KEY не задан в переменных окружения"
-	sqliteDialect    = "sqlite"
-	postgresDialect  = "postgres"
+	ocrProvider           = "gemini"
+	missingGeminiKey      = "GEMINI_API_KEY не задан в переменных окружения"
+	sqliteDialect         = "sqlite"
+	postgresDialect       = "postgres"
+	sqliteTimestampFormat = time.RFC3339Nano
+	DocTypeProductReport  = "product_report"
+	DocTypeCandleReport   = "candle_report"
 )
 
 type SyncState struct {
@@ -67,12 +70,12 @@ func (r *Repository) bind(query string) string {
 	return builder.String()
 }
 
-func (r *Repository) timestampArg(value time.Time, sqliteFormat string) any {
+func (r *Repository) timestampArg(value time.Time) any {
 	value = value.UTC()
 	if r.dialect == postgresDialect {
 		return value
 	}
-	return value.Format(sqliteFormat)
+	return value.Format(sqliteTimestampFormat)
 }
 
 type OCRDocument struct {
@@ -199,7 +202,7 @@ func (r *Repository) UpdateSyncSuccess(
 		UPDATE integrations_documentsyncstate
 		SET cursor = ?, last_synced_at = ?, last_error = ''
 		WHERE id = ?
-	`), cursor, r.timestampArg(syncedAt, time.RFC3339Nano), id)
+	`), cursor, r.timestampArg(syncedAt), id)
 	if err != nil {
 		return fmt.Errorf("update successful sync state %d: %w", id, err)
 	}
@@ -238,7 +241,21 @@ func (r *Repository) InsertIncomingDocument(
 			error_message,
 			created_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, 'downloaded', '', ?)
-		ON CONFLICT (dropbox_file_id) DO NOTHING
+		ON CONFLICT (dropbox_file_id) DO UPDATE SET
+			document_type = EXCLUDED.document_type,
+			content_hash = EXCLUDED.content_hash,
+			original_name = EXCLUDED.original_name,
+			dropbox_path = EXCLUDED.dropbox_path,
+			local_file = EXCLUDED.local_file,
+			file_size = EXCLUDED.file_size,
+			status = 'downloaded',
+			error_message = ''
+		WHERE integrations_incomingdocument.content_hash <> EXCLUDED.content_hash
+			AND NOT EXISTS (
+				SELECT 1 FROM transactions_incomingtransaction t
+				WHERE t.document_id = integrations_incomingdocument.id
+					AND t.transaction_id IS NOT NULL
+			)
 	`),
 		document.DocumentType,
 		document.DropboxID,
@@ -247,7 +264,7 @@ func (r *Repository) InsertIncomingDocument(
 		document.DropboxPath,
 		document.LocalFile,
 		document.FileSize,
-		r.timestampArg(document.CreatedAt, time.RFC3339Nano),
+		r.timestampArg(document.CreatedAt),
 	)
 	if err != nil {
 		return false, fmt.Errorf("insert incoming document %q: %w", document.DropboxID, err)
@@ -257,6 +274,25 @@ func (r *Repository) InsertIncomingDocument(
 		return false, fmt.Errorf("check incoming document insert result: %w", err)
 	}
 	return inserted > 0, nil
+}
+
+func (r *Repository) StoredContentHash(
+	ctx context.Context,
+	dropboxID string,
+) (string, bool, error) {
+	var contentHash string
+	err := r.db.QueryRowContext(ctx, r.bind(`
+		SELECT content_hash
+		FROM integrations_incomingdocument
+		WHERE dropbox_file_id = ?
+	`), dropboxID).Scan(&contentHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("read content hash for Dropbox file %q: %w", dropboxID, err)
+	}
+	return contentHash, true, nil
 }
 
 func (r *Repository) RecentIncomingDocuments(
@@ -475,6 +511,13 @@ func (r *Repository) SaveOCRTransactions(
 	}
 	defer tx.Rollback()
 
+	if _, err := tx.ExecContext(ctx, r.bind(`
+		DELETE FROM transactions_incomingtransaction
+		WHERE document_id = ? AND transaction_id IS NULL
+	`), documentID); err != nil {
+		return fmt.Errorf("delete unposted OCR rows for document %d: %w", documentID, err)
+	}
+
 	rawCountsPlaceholder := "?"
 	if r.dialect == postgresDialect {
 		rawCountsPlaceholder += "::jsonb"
@@ -506,7 +549,7 @@ func (r *Repository) SaveOCRTransactions(
 			row.Quantity,
 			row.RawName,
 			string(row.RawCounts),
-			r.timestampArg(time.Now(), "2006-01-02 15:04:05.000000"),
+			r.timestampArg(time.Now()),
 		); err != nil {
 			return fmt.Errorf("insert OCR row %d for document %d: %w", index+1, documentID, err)
 		}
@@ -522,7 +565,7 @@ func (r *Repository) SaveOCRTransactions(
 		UPDATE integrations_ocrintegrationstate
 		SET last_processed_at = ?, last_error = ''
 		WHERE provider = ?
-	`), r.timestampArg(time.Now(), "2006-01-02 15:04:05.000000"), ocrProvider); err != nil {
+	`), r.timestampArg(time.Now()), ocrProvider); err != nil {
 		return fmt.Errorf("update Gemini OCR integration success: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

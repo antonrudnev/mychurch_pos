@@ -1,6 +1,7 @@
 package parsers
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -12,6 +13,9 @@ import (
 )
 
 type ProductReportParser struct{}
+
+//go:embed prompts/product_report.txt
+var productReportPrompt string
 
 type productReportResponse struct {
 	ReportDate string              `json:"report_date"`
@@ -32,18 +36,8 @@ func (ProductReportParser) SystemInstruction(catalog []storage.CatalogItem) stri
 		}
 		fmt.Fprintf(&items, "- Артикул: %q; цена за единицу: %.2f\n", item.Name, item.Price)
 	}
-	return "Ты распознаёшь товарную ведомость на изображении или PDF. " +
-		"Верни report_date в формате YYYY-MM-DD. Для диапазона дат используй конечную дату; " +
-		"если дата не читается, верни пустую строку. Для каждой строки таблицы верни raw_name " +
-		"(артикул), counts (все отдельные числа из столбца КОЛ-ВО: например, 1+1+1+2 => " +
-		"[1,1,1,2], а 2 => [2]) и price (цена за единицу из столбца ЦЕНА). " +
-		"Внимательно следи за границами строк в столбце КОЛ-ВО: разделители (запятые, точки, " +
-		"точки с запятой, штрихи) из верхней строки могут свисать вниз и попадать на нижнюю " +
-		"строку — не принимай эти выносные штрихи за отдельные единицы (1). " +
-		"Ориентируйся на базовую линию текста конкретной строки и наклон/стиль написания цифр. " +
-		"Столбец СУММА игнорируй. Если цена неразборчива, используй цену артикула из справочника ниже. " +
-		"Не добавляй промежуточные итоги или итоговые суммы в counts.\n\n" +
-		"Активные товары (name — артикул, price — цена):\n" + items.String()
+	return strings.TrimSpace(productReportPrompt) +
+		"\n\nАктивные товары (name — артикул, price — цена):\n" + items.String()
 }
 
 func (ProductReportParser) ResponseSchema() *genai.Schema {

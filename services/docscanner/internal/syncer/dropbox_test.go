@@ -15,6 +15,7 @@ import (
 
 	"docscanner/internal/config"
 	"docscanner/internal/storage"
+	"docscanner/internal/storage/testhelper"
 	"github.com/dropbox/dropbox-sdk-go-unofficial/v6/dropbox/files"
 	"golang.org/x/text/unicode/norm"
 )
@@ -73,24 +74,7 @@ func TestDownloadUsesASCIIFileIDAndSafeDiskName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = database.Exec(`
-		CREATE TABLE integrations_incomingdocument (
-			id INTEGER PRIMARY KEY,
-			document_type TEXT NOT NULL,
-			dropbox_file_id TEXT NOT NULL UNIQUE,
-			content_hash TEXT NOT NULL,
-			original_name TEXT NOT NULL,
-			dropbox_path TEXT NOT NULL,
-			local_file TEXT NOT NULL,
-			file_size INTEGER NOT NULL,
-			status TEXT NOT NULL,
-			error_message TEXT NOT NULL DEFAULT '',
-			created_at TEXT NOT NULL
-		);
-	`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testhelper.SetupTestSchema(t, database)
 	if err := database.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -111,8 +95,9 @@ func TestDownloadUsesASCIIFileIDAndSafeDiskName(t *testing.T) {
 			PathLower:   "/home/ведомости/свечная/" + norm.NFD.String(originalName),
 			PathDisplay: "/Home/Ведомости/Свечная/" + originalName,
 		},
-		Id:   fileID,
-		Size: uint64(len(content)),
+		Id:          fileID,
+		Size:        uint64(len(content)),
+		ContentHash: "hash-v1",
 	}
 
 	if err := syncer.downloadFile(ctx, client, candleReport, file); err != nil {
@@ -162,6 +147,44 @@ func TestDownloadUsesASCIIFileIDAndSafeDiskName(t *testing.T) {
 	if storedDropboxPath != file.PathDisplay {
 		t.Fatalf("stored Dropbox display path = %q, want %q", storedDropboxPath, file.PathDisplay)
 	}
+
+	if _, err := database.Exec(`
+		UPDATE integrations_incomingdocument
+		SET status = 'error', error_message = 'old error'
+		WHERE dropbox_file_id = ?
+	`, fileID); err != nil {
+		t.Fatal(err)
+	}
+	const updatedContent = "Updated PDF contents"
+	file.ContentHash = "hash-v2"
+	file.Size = uint64(len(updatedContent))
+	client.content = updatedContent
+	client.downloadErr = nil
+	if err := syncer.downloadFile(ctx, client, candleReport, file); err != nil {
+		t.Fatal(err)
+	}
+	updatedFile, err := os.ReadFile(filepath.Join(root, candleReport, localName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(updatedFile) != updatedContent {
+		t.Fatalf("updated local file contents = %q, want %q", updatedFile, updatedContent)
+	}
+	var status, contentHash, errorMessage string
+	if err := database.QueryRow(`
+		SELECT status, content_hash, error_message
+		FROM integrations_incomingdocument WHERE dropbox_file_id = ?
+	`, fileID).Scan(&status, &contentHash, &errorMessage); err != nil {
+		t.Fatal(err)
+	}
+	if status != "downloaded" || contentHash != "hash-v2" || errorMessage != "" {
+		t.Fatalf(
+			"updated document state = (%q, %q, %q), want downloaded/hash-v2/empty",
+			status,
+			contentHash,
+			errorMessage,
+		)
+	}
 }
 
 func TestEnsureLocalFilesRecoversDocumentsWithoutReinserting(t *testing.T) {
@@ -172,24 +195,7 @@ func TestEnsureLocalFilesRecoversDocumentsWithoutReinserting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = database.Exec(`
-		CREATE TABLE integrations_incomingdocument (
-			id INTEGER PRIMARY KEY,
-			document_type TEXT NOT NULL,
-			dropbox_file_id TEXT NOT NULL UNIQUE,
-			content_hash TEXT NOT NULL,
-			original_name TEXT NOT NULL,
-			dropbox_path TEXT NOT NULL,
-			local_file TEXT NOT NULL,
-			file_size INTEGER NOT NULL,
-			status TEXT NOT NULL,
-			error_message TEXT NOT NULL DEFAULT '',
-			created_at TEXT NOT NULL
-		);
-	`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testhelper.SetupTestSchema(t, database)
 	if err := database.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -263,24 +269,7 @@ func TestEnsureLocalFilesSkipsDropboxNotFoundAndContinues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = database.Exec(`
-		CREATE TABLE integrations_incomingdocument (
-			id INTEGER PRIMARY KEY,
-			document_type TEXT NOT NULL,
-			dropbox_file_id TEXT NOT NULL UNIQUE,
-			content_hash TEXT NOT NULL,
-			original_name TEXT NOT NULL,
-			dropbox_path TEXT NOT NULL,
-			local_file TEXT NOT NULL,
-			file_size INTEGER NOT NULL,
-			status TEXT NOT NULL,
-			error_message TEXT NOT NULL DEFAULT '',
-			created_at TEXT NOT NULL
-		);
-	`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testhelper.SetupTestSchema(t, database)
 	if err := database.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -394,12 +383,10 @@ func TestSyncFolderPersistsAndReturnsErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testhelper.SetupTestSchema(t, database)
 	_, err = database.Exec(`
-		CREATE TABLE integrations_documentsyncstate (
-			id INTEGER PRIMARY KEY,
-			last_error TEXT NOT NULL DEFAULT ''
-		);
-		INSERT INTO integrations_documentsyncstate (id) VALUES (1);
+		INSERT INTO integrations_documentsyncstate (id, document_type, folder_path)
+		VALUES (1, 'product_report', '/Home/Ведомости/Товарная');
 	`)
 	if err != nil {
 		t.Fatal(err)

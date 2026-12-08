@@ -40,11 +40,29 @@ func TestProductReportParseMatchesNormalizedNameAndPrice(t *testing.T) {
 	if err := json.Unmarshal(row.RawCounts, &rawCounts); err != nil {
 		t.Fatal(err)
 	}
-	if len(rawCounts) != 2 || rawCounts[1] != float64(40) {
-		t.Fatalf("raw counts = %s, want counts and price", row.RawCounts)
+	if len(rawCounts) != 4 ||
+		rawCounts[0] != float64(1) ||
+		rawCounts[1] != float64(1) ||
+		rawCounts[2] != float64(1) ||
+		rawCounts[3] != float64(2) {
+		t.Fatalf("raw counts = %s, want the four individual counts", row.RawCounts)
 	}
 	if transactions[1].ItemID != nil {
 		t.Fatalf("item ID for unmatched duplicate price = %v, want nil", transactions[1].ItemID)
+	}
+}
+
+func TestNormalizedDateParsesAlternativeFormats(t *testing.T) {
+	tests := map[string]string{
+		"27.11.2026": "2026-11-27",
+		"2026/11/27": "2026-11-27",
+	}
+	for input, want := range tests {
+		t.Run(input, func(t *testing.T) {
+			if got := normalizedDate(input); got != want {
+				t.Fatalf("normalizedDate(%q) = %q, want %q", input, got, want)
+			}
+		})
 	}
 }
 

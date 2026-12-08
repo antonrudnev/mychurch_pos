@@ -26,8 +26,9 @@ import (
 )
 
 const (
-	productReport = "product_report"
-	candleReport  = "candle_report"
+	productReport           = storage.DocTypeProductReport
+	candleReport            = storage.DocTypeCandleReport
+	localBackfillBatchLimit = 200 // Maximum number of recent documents restored per sync.
 )
 
 type contextFilesClient interface {
@@ -95,7 +96,7 @@ func (s *Syncer) ensureLocalFilesWithClient(
 	ctx context.Context,
 	client contextFilesClient,
 ) error {
-	documents, err := s.repository.RecentIncomingDocuments(ctx, 200)
+	documents, err := s.repository.RecentIncomingDocuments(ctx, localBackfillBatchLimit)
 	if err != nil {
 		return err
 	}
@@ -283,11 +284,16 @@ func (s *Syncer) downloadFile(
 	targetDir := filepath.Join(s.config.DownloadDir, documentType)
 	localName := safeLocalFilename(file.Id, file.Name)
 	targetPath := filepath.Join(targetDir, localName)
+	storedHash, exists, err := s.repository.StoredContentHash(ctx, file.Id)
+	if err != nil {
+		return err
+	}
+	contentChanged := exists && file.ContentHash != "" && storedHash != file.ContentHash
 	info, err := os.Stat(targetPath)
 	switch {
 	case err == nil && info.IsDir():
 		return fmt.Errorf("local document path %q is a directory", targetPath)
-	case err == nil && info.Size() > 0:
+	case err == nil && info.Size() > 0 && !contentChanged:
 		return s.insertIncomingDocument(
 			ctx, documentType, file, displayPath, localName, int64(file.Size),
 		)
@@ -296,7 +302,7 @@ func (s *Syncer) downloadFile(
 	}
 
 	if _, err := downloadToPath(
-		ctx, client, file.Id, file.Name, &file.Size, targetDir, targetPath,
+		ctx, client, file.Id, file.Name, &file.Size, targetDir, targetPath, contentChanged,
 	); err != nil {
 		return err
 	}
@@ -367,6 +373,7 @@ func downloadStoredDocument(
 		nil,
 		targetDir,
 		targetPath,
+		false,
 	); err != nil {
 		return err
 	}
@@ -381,6 +388,7 @@ func downloadToPath(
 	expectedSize *uint64,
 	targetDir string,
 	targetPath string,
+	overwrite bool,
 ) (int64, error) {
 	metadata, content, err := client.DownloadContext(ctx, files.NewDownloadArg(fileID))
 	if err != nil {
@@ -454,7 +462,7 @@ func downloadToPath(
 		if info.IsDir() {
 			return 0, fmt.Errorf("local document path %q is a directory", targetPath)
 		}
-		if info.Size() > 0 {
+		if info.Size() > 0 && !overwrite {
 			return written, nil
 		}
 		if err := os.Remove(targetPath); err != nil {
@@ -525,7 +533,7 @@ func (s *Syncer) filesClient(ctx context.Context) (contextFilesClient, error) {
 	if tokenSource == nil {
 		refreshHTTPClient := &http.Client{Timeout: 30 * time.Second}
 		tokenSource = dropboxoauth.NewCachedTokenSource(
-			ctx,
+			context.Background(),
 			s.config.DropboxAppKey,
 			&oauth2.Token{RefreshToken: s.config.DropboxToken},
 			dropboxoauth.WithAppSecret(s.config.DropboxAppSecret),

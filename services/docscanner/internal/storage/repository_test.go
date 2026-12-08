@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"docscanner/internal/storage/testhelper"
 )
 
 func TestRepositoryQueriesAndInsertsIdempotently(t *testing.T) {
@@ -24,43 +26,14 @@ func TestRepositoryQueriesAndInsertsIdempotently(t *testing.T) {
 		}
 		defer repository.Close()
 
+		testhelper.SetupTestSchema(t, repository.db)
 		_, err = repository.db.Exec(`
-			CREATE TABLE integrations_incomingdocument (
-				id INTEGER PRIMARY KEY,
-				document_type TEXT NOT NULL,
-				local_file TEXT NOT NULL,
-				status TEXT NOT NULL,
-				error_message TEXT NOT NULL DEFAULT '',
-				created_at TEXT NOT NULL
-			);
-			CREATE TABLE integrations_ocrintegrationstate (
-				id INTEGER PRIMARY KEY,
-				provider TEXT NOT NULL UNIQUE,
-				is_active INTEGER NOT NULL,
-				last_processed_at TEXT,
-				last_error TEXT NOT NULL DEFAULT ''
-			);
-			CREATE TABLE transactions_incomingtransaction (
-				id INTEGER PRIMARY KEY,
-				document_id INTEGER NOT NULL,
-				report_date DATE,
-				row_number INTEGER NOT NULL,
-				item_id INTEGER,
-				price NUMERIC NOT NULL,
-				quantity INTEGER NOT NULL,
-				raw_name TEXT NOT NULL,
-				raw_counts TEXT NOT NULL,
-				transaction_id INTEGER,
-				processed_by_id INTEGER,
-				is_deleted INTEGER NOT NULL,
-				created_at TEXT NOT NULL
-			);
 			INSERT INTO integrations_incomingdocument
-				(id, document_type, local_file, status, created_at)
+				(id, document_type, dropbox_file_id, original_name, dropbox_path, local_file, status, created_at)
 			VALUES
-				(1, 'product_report', 'dropbox/report.pdf', 'downloaded', '2026-10-30'),
-				(2, 'candle_report', 'dropbox/candles.pdf', 'downloaded', '2026-10-31'),
-				(3, 'product_report', 'dropbox/interrupted.pdf', 'processing', '2026-11-01');
+				(1, 'product_report', 'id:1', 'report.pdf', '/report.pdf', 'dropbox/report.pdf', 'downloaded', '2026-10-30'),
+				(2, 'candle_report', 'id:2', 'candles.pdf', '/candles.pdf', 'dropbox/candles.pdf', 'downloaded', '2026-10-31'),
+				(3, 'product_report', 'id:3', 'interrupted.pdf', '/interrupted.pdf', 'dropbox/interrupted.pdf', 'processing', '2026-11-01');
 		`)
 		if err != nil {
 			t.Fatal(err)
@@ -146,7 +119,7 @@ func TestRepositoryQueriesAndInsertsIdempotently(t *testing.T) {
 				Price:      40,
 				Quantity:   5,
 				RawName:    "0123",
-				RawCounts:  []byte(`[[1,1,1,2],40]`),
+				RawCounts:  []byte(`[1,1,1,2]`),
 			},
 			{
 				Price:     20,
@@ -206,7 +179,7 @@ func TestRepositoryQueriesAndInsertsIdempotently(t *testing.T) {
 				t.Fatalf("persisted row metadata is invalid: row=%d created=%v", rowNumber, createdAt)
 			}
 			if count == 1 && (!rowItemID.Valid || rowItemID.Int64 != itemID ||
-				reportDate.String != "2026-10-30" || rawCounts.String != `[[1,1,1,2],40]`) {
+				reportDate.String != "2026-10-30" || rawCounts.String != `[1,1,1,2]`) {
 				t.Fatalf("first persisted row is invalid: item=%v date=%v raw_counts=%v",
 					rowItemID, reportDate, rawCounts)
 			}
@@ -294,29 +267,8 @@ func TestRepositoryQueriesAndInsertsIdempotently(t *testing.T) {
 		t.Fatalf("maximum open connections = %d, want 1", got)
 	}
 
+	testhelper.SetupTestSchema(t, repository.db)
 	_, err = repository.db.Exec(`
-		CREATE TABLE integrations_documentsyncstate (
-			id INTEGER PRIMARY KEY,
-			document_type TEXT NOT NULL,
-			folder_path TEXT NOT NULL,
-			is_active INTEGER NOT NULL,
-			cursor TEXT,
-			last_synced_at TEXT,
-			last_error TEXT NOT NULL DEFAULT ''
-		);
-		CREATE TABLE integrations_incomingdocument (
-			id INTEGER PRIMARY KEY,
-			document_type TEXT NOT NULL,
-			dropbox_file_id TEXT NOT NULL UNIQUE,
-			content_hash TEXT NOT NULL,
-			original_name TEXT NOT NULL,
-			dropbox_path TEXT NOT NULL,
-			local_file TEXT NOT NULL,
-			file_size INTEGER NOT NULL,
-			status TEXT NOT NULL DEFAULT 'downloaded',
-			error_message TEXT NOT NULL DEFAULT '',
-			created_at TEXT NOT NULL
-		);
 		INSERT INTO integrations_documentsyncstate (
 			id, document_type, folder_path, is_active, cursor, last_error
 		) VALUES
@@ -443,23 +395,10 @@ func TestActiveCatalogQuerySupportsSQLiteBooleanAndPriceTypes(t *testing.T) {
 	}
 	defer repository.Close()
 
+	testhelper.SetupTestSchema(t, repository.db)
 	_, err = repository.db.Exec(`
-		CREATE TABLE directory_itemtype (
-			id INTEGER PRIMARY KEY,
-			handle TEXT NOT NULL,
-			is_product_group BOOLEAN NOT NULL
-		);
-		CREATE TABLE directory_item (
-			id INTEGER PRIMARY KEY,
-			item_type_id INTEGER NOT NULL,
-			name TEXT NOT NULL,
-			handle TEXT NOT NULL,
-			price NUMERIC,
-			is_active BOOLEAN NOT NULL,
-			order_number INTEGER NOT NULL
-		);
-		INSERT INTO directory_itemtype (id, handle, is_product_group)
-		VALUES (1, 'goods', TRUE), (2, 'candle', FALSE);
+		INSERT INTO directory_itemtype (id, name, handle, is_product_group)
+		VALUES (1, 'Goods', 'goods', TRUE), (2, 'Candles', 'candle', FALSE);
 		INSERT INTO directory_item (id, item_type_id, name, handle, price, is_active, order_number)
 		VALUES (1, 1, 'Product', 'product', 12.5, TRUE, 1),
 			(2, 2, 'Candle', 'candle', NULL, TRUE, 2),
@@ -475,5 +414,194 @@ func TestActiveCatalogQuerySupportsSQLiteBooleanAndPriceTypes(t *testing.T) {
 	}
 	if len(items) != 2 || items[0].Price != 12.5 || items[1].Price != 0 {
 		t.Fatalf("active catalog = %#v, want product and zero-priced candle", items)
+	}
+}
+
+func TestInsertIncomingDocumentUpdatesContentOnlyBeforePosting(t *testing.T) {
+	ctx := context.Background()
+	repository, err := Open(ctx, "", filepath.Join(t.TempDir(), "upsert.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+
+	testhelper.SetupTestSchema(t, repository.db)
+
+	document := IncomingDocument{
+		DocumentType: "product_report",
+		DropboxID:    "id:hash-update",
+		ContentHash:  "hash-v1",
+		OriginalName: "report-v1.pdf",
+		DropboxPath:  "/reports/report-v1.pdf",
+		LocalFile:    "dropbox/product_report/report.pdf",
+		FileSize:     100,
+		CreatedAt:    time.Now().UTC(),
+	}
+	inserted, err := repository.InsertIncomingDocument(ctx, document)
+	if err != nil || !inserted {
+		t.Fatalf("initial insert: inserted=%v error=%v", inserted, err)
+	}
+	if hash, exists, err := repository.StoredContentHash(ctx, document.DropboxID); err != nil ||
+		!exists || hash != "hash-v1" {
+		t.Fatalf("stored hash = (%q, %v, %v), want (hash-v1, true, nil)", hash, exists, err)
+	}
+	if hash, exists, err := repository.StoredContentHash(ctx, "missing"); err != nil ||
+		exists || hash != "" {
+		t.Fatalf("missing stored hash = (%q, %v, %v), want empty/false/nil", hash, exists, err)
+	}
+
+	if _, err := repository.db.Exec(`
+		UPDATE integrations_incomingdocument
+		SET status = 'error', error_message = 'old error'
+		WHERE dropbox_file_id = ?
+	`, document.DropboxID); err != nil {
+		t.Fatal(err)
+	}
+	document.ContentHash = "hash-v2"
+	document.OriginalName = "report-v2.pdf"
+	document.DropboxPath = "/reports/report-v2.pdf"
+	document.FileSize = 200
+	inserted, err = repository.InsertIncomingDocument(ctx, document)
+	if err != nil || !inserted {
+		t.Fatalf("changed hash update: inserted=%v error=%v", inserted, err)
+	}
+	checkDocument := func(wantHash, wantName, wantPath, wantStatus, wantError string, wantSize int64) {
+		t.Helper()
+		var gotHash, gotName, gotPath, gotStatus, gotError string
+		var gotSize int64
+		if err := repository.db.QueryRow(`
+			SELECT content_hash, original_name, dropbox_path, status, error_message, file_size
+			FROM integrations_incomingdocument WHERE dropbox_file_id = ?
+		`, document.DropboxID).Scan(
+			&gotHash, &gotName, &gotPath, &gotStatus, &gotError, &gotSize,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if gotHash != wantHash || gotName != wantName || gotPath != wantPath ||
+			gotStatus != wantStatus || gotError != wantError || gotSize != wantSize {
+			t.Fatalf(
+				"stored document = (%q, %q, %q, %q, %q, %d)",
+				gotHash, gotName, gotPath, gotStatus, gotError, gotSize,
+			)
+		}
+	}
+	checkDocument("hash-v2", "report-v2.pdf", "/reports/report-v2.pdf", "downloaded", "", 200)
+
+	if _, err := repository.db.Exec(`
+		INSERT INTO transactions_incomingtransaction (
+			document_id, price, quantity, transaction_id, created_at
+		)
+		SELECT id, 1, 1, 42, '2026-01-01'
+		FROM integrations_incomingdocument WHERE dropbox_file_id = ?
+	`, document.DropboxID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.db.Exec(`
+		UPDATE integrations_incomingdocument
+		SET status = 'error', error_message = 'posted document state'
+		WHERE dropbox_file_id = ?
+	`, document.DropboxID); err != nil {
+		t.Fatal(err)
+	}
+	document.ContentHash = "hash-v3"
+	document.OriginalName = "report-v3.pdf"
+	document.DropboxPath = "/reports/report-v3.pdf"
+	document.FileSize = 300
+	inserted, err = repository.InsertIncomingDocument(ctx, document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inserted {
+		t.Fatal("changed content was updated after the document had a posted transaction")
+	}
+	checkDocument(
+		"hash-v2",
+		"report-v2.pdf",
+		"/reports/report-v2.pdf",
+		"error",
+		"posted document state",
+		200,
+	)
+}
+
+func TestSaveOCRTransactionsReplacesOnlyUnpostedRows(t *testing.T) {
+	ctx := context.Background()
+	repository, err := Open(ctx, "", filepath.Join(t.TempDir(), "replace-rows.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+
+	testhelper.SetupTestSchema(t, repository.db)
+	_, err = repository.db.Exec(`
+		INSERT INTO integrations_incomingdocument
+			(id, document_type, dropbox_file_id, original_name, dropbox_path, local_file, status, created_at)
+		VALUES (9, 'product_report', 'id:replace-rows', 'report.pdf', '/report.pdf', 'report.pdf',
+			'processing', '2026-01-01');
+		INSERT INTO integrations_ocrintegrationstate (provider) VALUES ('gemini');
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	initialRows := []IncomingTransaction{
+		{Price: 10, Quantity: 1, RawName: "posted-original", RawCounts: []byte(`[1]`)},
+		{Price: 20, Quantity: 2, RawName: "old-pending", RawCounts: []byte(`[2]`)},
+	}
+	if err := repository.SaveOCRTransactions(ctx, 9, initialRows); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.db.Exec(`
+		UPDATE transactions_incomingtransaction
+		SET transaction_id = 123
+		WHERE document_id = 9 AND row_number = 1
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	replacement := []IncomingTransaction{
+		{Price: 30, Quantity: 3, RawName: "new-pending", RawCounts: []byte(`[3]`)},
+	}
+	if err := repository.SaveOCRTransactions(ctx, 9, replacement); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := repository.db.Query(`
+		SELECT raw_name, transaction_id, price, quantity
+		FROM transactions_incomingtransaction
+		WHERE document_id = 9
+		ORDER BY id
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	type savedRow struct {
+		rawName       string
+		transactionID sql.NullInt64
+		price         float64
+		quantity      int64
+	}
+	var saved []savedRow
+	for rows.Next() {
+		var row savedRow
+		if err := rows.Scan(&row.rawName, &row.transactionID, &row.price, &row.quantity); err != nil {
+			t.Fatal(err)
+		}
+		saved = append(saved, row)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(saved) != 2 {
+		t.Fatalf("saved rows = %d, want posted + replacement", len(saved))
+	}
+	if saved[0].rawName != "posted-original" || !saved[0].transactionID.Valid ||
+		saved[0].transactionID.Int64 != 123 {
+		t.Fatalf("posted row was not preserved: %#v", saved[0])
+	}
+	if saved[1].rawName != "new-pending" || saved[1].transactionID.Valid ||
+		saved[1].price != 30 || saved[1].quantity != 3 {
+		t.Fatalf("pending row was not replaced: %#v", saved[1])
 	}
 }

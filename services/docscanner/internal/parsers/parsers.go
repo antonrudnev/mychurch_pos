@@ -27,8 +27,8 @@ type Registry struct {
 
 func NewRegistry() *Registry {
 	return &Registry{parsers: map[string]Parser{
-		"product_report": ProductReportParser{},
-		"candle_report":  CandleReportParser{},
+		storage.DocTypeProductReport: ProductReportParser{},
+		storage.DocTypeCandleReport:  CandleReportParser{},
 	}}
 }
 
@@ -73,11 +73,19 @@ func normalizedDate(value string) string {
 	if value == "" {
 		return ""
 	}
-	date, err := time.Parse("2006-01-02", value)
-	if err != nil {
-		return ""
+	for _, layout := range []string{
+		"2006-01-02",
+		"02.01.2006",
+		"2006/01/02",
+		"02/01/2006",
+		"02-01-2006",
+	} {
+		date, err := time.Parse(layout, value)
+		if err == nil {
+			return date.Format("2006-01-02")
+		}
 	}
-	return date.Format("2006-01-02")
+	return ""
 }
 
 func sumCounts(counts []int) int64 {

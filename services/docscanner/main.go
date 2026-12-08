@@ -73,6 +73,9 @@ func run() error {
 	var ocrWorker *ocr.OCRWorker
 	if !ocrEnabled {
 		logger.Info("OCR worker is disabled because GEMINI_API_KEY is not configured")
+		if err := repository.SetMissingGeminiKeyError(rootCtx); err != nil {
+			logger.Error("Could not save missing Gemini API key state", "error", err)
+		}
 	} else {
 		if err := repository.ClearMissingGeminiKeyError(rootCtx); err != nil {
 			logger.Error("Could not clear missing Gemini API key state", "error", err)

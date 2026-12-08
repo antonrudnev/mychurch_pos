@@ -23,12 +23,14 @@ import (
 )
 
 const (
-	geminiModel         = "gemini-3.5-flash-lite"
-	pollInterval        = 3 * time.Second
-	localFileBackoff    = 5 * time.Second
-	geminiBackoff       = 30 * time.Second
-	syncTriggerInterval = 90 * time.Second
-	errorSaveLimit      = 5 * time.Second
+	geminiModel          = "gemini-3.5-flash-lite"
+	pollInterval         = 3 * time.Second
+	localFileBackoff     = 5 * time.Second
+	geminiBackoff        = 30 * time.Second
+	syncTriggerInterval  = 90 * time.Second
+	geminiRequestTimeout = 2 * time.Minute
+	errorSaveLimit       = 5 * time.Second
+	maxDocumentBytes     = 25 << 20
 )
 
 type failureKind uint8
@@ -263,16 +265,33 @@ func (w *OCRWorker) process(ctx context.Context, document storage.OCRDocument) e
 	if err != nil {
 		return fileError(err)
 	}
+	info, err := os.Stat(filePath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return w.missingLocalFileError(filePath, err)
+		}
+		return fileError(fmt.Errorf("inspect document file %q: %w", filePath, err))
+	}
+	if info.IsDir() {
+		return fileError(fmt.Errorf("document file %q is a directory", filePath))
+	}
+	if info.Size() == 0 {
+		return fileError(fmt.Errorf("document file %q is empty", filePath))
+	}
+	if info.Size() > maxDocumentBytes {
+		return fileError(fmt.Errorf(
+			"document file %q exceeds maximum size of %d bytes (got %d)",
+			filePath,
+			maxDocumentBytes,
+			info.Size(),
+		))
+	}
 	data, err := os.ReadFile(filePath)
 	if err != nil {
-		wrappedErr := fmt.Errorf("read document file %q: %w", filePath, err)
 		if errors.Is(err, os.ErrNotExist) {
-			if w.onMissingFile != nil {
-				w.onMissingFile()
-			}
-			return retryableError(wrappedErr)
+			return w.missingLocalFileError(filePath, err)
 		}
-		return fileError(wrappedErr)
+		return fileError(fmt.Errorf("read document file %q: %w", filePath, err))
 	}
 	mimeType := mime.TypeByExtension(filepath.Ext(filePath))
 	if mimeType == "" || mimeType == "application/octet-stream" {
@@ -288,7 +307,9 @@ func (w *OCRWorker) process(ctx context.Context, document storage.OCRDocument) e
 	}
 
 	temperature := float32(0)
-	response, err := w.model.GenerateContent(ctx, geminiModel, []*genai.Content{
+	reqCtx, cancel := context.WithTimeout(ctx, geminiRequestTimeout)
+	defer cancel()
+	response, err := w.model.GenerateContent(reqCtx, geminiModel, []*genai.Content{
 		genai.NewContentFromParts([]*genai.Part{
 			genai.NewPartFromBytes(data, mimeType),
 			genai.NewPartFromText("Распознай таблицу в этом документе."),
@@ -315,6 +336,13 @@ func (w *OCRWorker) process(ctx context.Context, document storage.OCRDocument) e
 		return retryableError(err)
 	}
 	return nil
+}
+
+func (w *OCRWorker) missingLocalFileError(filePath string, err error) error {
+	if w.onMissingFile != nil {
+		w.onMissingFile()
+	}
+	return retryableError(fmt.Errorf("read document file %q: %w", filePath, err))
 }
 
 func resolveLocalFile(downloadDir, localFile string) (string, error) {
