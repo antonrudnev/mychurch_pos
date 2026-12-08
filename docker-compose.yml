@@ -60,8 +60,6 @@ services:
   web:
     build: ./web
     restart: unless-stopped
-    depends_on:
-      - redis
     mem_limit: 380m
     memswap_limit: 800m
     env_file: .env
@@ -115,6 +113,8 @@ services:
 
   redis:
     image: redis:8-alpine
+    profiles:
+      - local-redis
     restart: unless-stopped
     command: redis-server --save "" --appendonly no --maxmemory 64mb --maxmemory-policy allkeys-lru
 

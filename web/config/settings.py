@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
 import os
+import ssl
 import sys
 from pathlib import Path
 
@@ -73,14 +74,21 @@ INSTALLED_APPS = [
 REDIS_URL = os.environ.get("REDIS_URL")
 
 if REDIS_URL:
+    redis_options = {
+        "CLIENT_CLASS": "django_redis.client.DefaultClient",
+        "IGNORE_EXCEPTIONS": True,
+    }
+    # Если используется облачный Upstash (rediss://), добавляем параметры TLS
+    if REDIS_URL.startswith("rediss://"):
+        redis_options["CONNECTION_POOL_KWARGS"] = {
+            "ssl_cert_reqs": ssl.CERT_NONE,
+        }
+
     CACHES = {
         "default": {
             "BACKEND": "django_redis.cache.RedisCache",
             "LOCATION": REDIS_URL,
-            "OPTIONS": {
-                "CLIENT_CLASS": "django_redis.client.DefaultClient",
-                "IGNORE_EXCEPTIONS": True,
-            },
+            "OPTIONS": redis_options,
         }
     }
 else:
