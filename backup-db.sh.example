@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+
+LOCAL_HOME=${LOCAL_HOME:?Set LOCAL_HOME}
+DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL}
+BACKUP_PATH=${BACKUP_PATH:-$LOCAL_HOME/mychurch_pos/db.backup.psql.gz}
+REMOTE_URL=${REMOTE_URL:?Set REMOTE_URL}
+
+docker run --rm postgres:17-alpine \
+  pg_dump "$DATABASE_URL" --schema=public --no-owner --no-acl | gzip > "$BACKUP_PATH"
+
+if [ "$(wc -c < "$BACKUP_PATH")" -lt 1024 ]; then
+  echo "Backup file is too small, aborting upload!" >&2
+  exit 1
+fi
+
+curl -fsS -X PUT --data-binary "@$BACKUP_PATH" "$REMOTE_URL"
