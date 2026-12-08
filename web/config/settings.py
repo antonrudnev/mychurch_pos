@@ -77,7 +77,6 @@ if REDIS_URL:
         "default": {
             "BACKEND": "django_redis.cache.RedisCache",
             "LOCATION": REDIS_URL,
-            "TIMEOUT": 86400,
             "OPTIONS": {
                 "CLIENT_CLASS": "django_redis.client.DefaultClient",
                 "IGNORE_EXCEPTIONS": True,
@@ -88,8 +87,6 @@ else:
     CACHES = {
         "default": {
             "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-            "LOCATION": "mychurch-local-cache",
-            "TIMEOUT": 300,
             "OPTIONS": {
                 "MAX_ENTRIES": 2000,
             },
@@ -99,12 +96,11 @@ else:
 SESSION_ENGINE = "django.contrib.sessions.backends.cache"
 SESSION_CACHE_ALIAS = "default"
 
+CACHALOT_TIMEOUT = 86400 if REDIS_URL else 300
 CACHALOT_UNCACHABLE_TABLES = frozenset({
     'django_migrations',
     'integrations_documentsyncstate',
     'integrations_ocrintegrationstate',
-    'integrations_incomingdocument',
-    'transactions_incomingtransaction',
 })
 
 MIDDLEWARE = [
