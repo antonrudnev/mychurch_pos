@@ -11,7 +11,7 @@ if [ -f "$ENV_FILE" ]; then
 fi
 
 DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL in .env}
-BACKUP_PATH=${BACKUP_PATH:-$LOCAL_HOME/mychurch_pos/db.backup.sql.gz}
+BACKUP_PATH=${BACKUP_PATH:-$LOCAL_HOME/mychurch_pos/db.backup.psql.gz}
 REMOTE_URL=${REMOTE_URL:?Set REMOTE_URL in .env}
 
 BACKUP_DB_URL=$(printf '%s' "$DATABASE_URL" | sed 's/:6543\//:5432\//')
