@@ -1,5 +1,4 @@
-from cachalot.api import invalidate
-from cachalot.settings import cachalot_settings
+from cachalot.api import cachalot_disabled, invalidate
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
@@ -42,7 +41,7 @@ def custom_page_not_found_view(request, exception):
 @require_POST
 def sync_incoming_cache_api(request):
 
-    with cachalot_settings(CACHALOT_ENABLED=False):
+    with cachalot_disabled():
         latest_doc = (
             IncomingDocument.objects.order_by("-created_at", "-id")
             .values("id", "status")
