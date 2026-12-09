@@ -75,7 +75,7 @@ urlpatterns = [
     re_path(r"^media/(?P<path>.*)$", protected_media),
 ]
 
-admin.site.site_header = "Администрирование церковной лавки"
+admin.site.site_header = f"Администрирование церковной лавки [{', '.join(settings.ALLOWED_HOSTS)}]";
 admin.site.site_title = "Церковная лавка"
 admin.site.index_title = "Управление приходом и торговлей"
 

@@ -94,6 +94,8 @@ if REDIS_URL:
             "OPTIONS": redis_options,
         }
     }
+    SESSION_ENGINE = "django.contrib.sessions.backends.cache"
+    SESSION_CACHE_ALIAS = "default"
 else:
     CACHES = {
         "default": {
@@ -103,9 +105,7 @@ else:
             },
         }
     }
-
-SESSION_ENGINE = "django.contrib.sessions.backends.cache"
-SESSION_CACHE_ALIAS = "default"
+    SESSION_ENGINE = "django.contrib.sessions.backends.db"
 
 # 172800 = 48h
 CACHALOT_TIMEOUT = 172800 if REDIS_URL else 300
