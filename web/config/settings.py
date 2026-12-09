@@ -29,9 +29,7 @@ sys.path.insert(0, os.path.join(BASE_DIR, 'apps'))
 
 # SECURITY WARNING: keep the secret key used in production secret!
 DEBUG = os.environ.get('DEBUG', 'True').lower() in ('true', '1', 'yes')
-TEST_ENVIRONMENT = os.environ.get(
-    'TEST_ENVIRONMENT', 'false'
-).lower() in ('true', '1', 'yes')
+TEST_ENVIRONMENT = os.environ.get('TEST_ENVIRONMENT', 'false').lower() in ('true', '1', 'yes')
 
 SECRET_KEY = os.environ.get('SECRET_KEY', '')
 if not SECRET_KEY:

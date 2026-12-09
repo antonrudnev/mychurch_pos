@@ -69,7 +69,7 @@ services:
     environment:
       PYTHONUNBUFFERED: "1"
       MALLOC_ARENA_MAX: "2"
-      DEBUG: "False"
+      DEBUG: ${TEST_ENVIRONMENT:?Set TEST_ENVIRONMENT in .env}
       TZ: ${TIME_ZONE:-Asia/Novokuznetsk}
       ALLOWED_HOSTS: ${DOMAIN:?Set DOMAIN in .env}
       CSRF_TRUSTED_ORIGINS: https://${DOMAIN:?Set DOMAIN in .env}
