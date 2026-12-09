@@ -67,22 +67,16 @@ services:
       - ./db_volume:/app/db_volume
       - ./media:/app/media
     environment:
-      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
-      REDIS_URL: ${REDIS_URL:-}
       PYTHONUNBUFFERED: "1"
       MALLOC_ARENA_MAX: "2"
       DEBUG: "False"
       TZ: ${TIME_ZONE:-Asia/Novokuznetsk}
-      SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env}
       ALLOWED_HOSTS: ${DOMAIN:?Set DOMAIN in .env}
       CSRF_TRUSTED_ORIGINS: https://${DOMAIN:?Set DOMAIN in .env}
       VIRTUAL_HOST: ${DOMAIN:?Set DOMAIN in .env}
       VIRTUAL_PATH: /
       HTTPS_METHOD: redirect
       LETSENCRYPT_HOST: ${DOMAIN:?Set DOMAIN in .env}
-      DJANGO_SUPERUSER_USERNAME: ${DJANGO_SUPERUSER_USERNAME:?Set DJANGO_SUPERUSER_USERNAME in .env}
-      DJANGO_SUPERUSER_EMAIL: ${DJANGO_SUPERUSER_EMAIL:?Set DJANGO_SUPERUSER_EMAIL in .env}
-      DJANGO_SUPERUSER_PASSWORD: ${DJANGO_SUPERUSER_PASSWORD:?Set DJANGO_SUPERUSER_PASSWORD in .env}
     command: >
       sh -c "python manage.py migrate &&
              python scripts/data_upload.py --skip &&
@@ -93,6 +87,7 @@ services:
     image: ghcr.io/antonrudnev/mychurch-docscanner:latest
     restart: unless-stopped
     mem_limit: 64m
+    env_file: .env
     volumes:
       - ./db_volume:/app/db_volume
       - ./media/dropbox:/app/downloads
@@ -100,12 +95,7 @@ services:
       PORT: "8080"
       DB_PATH: /app/db_volume/db.sqlite3
       DOWNLOAD_DIR: /app/downloads
-      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
       TZ: ${TIME_ZONE:-Asia/Novokuznetsk}
-      DROPBOX_APP_KEY: ${DROPBOX_APP_KEY:?Set DROPBOX_APP_KEY in .env}
-      DROPBOX_APP_SECRET: ${DROPBOX_APP_SECRET:?Set DROPBOX_APP_SECRET in .env}
-      DROPBOX_REFRESH_TOKEN: ${DROPBOX_REFRESH_TOKEN:?Set DROPBOX_REFRESH_TOKEN in .env}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       VIRTUAL_HOST: ${DOMAIN:?Set DOMAIN in .env}
       VIRTUAL_PATH: /webhook
       VIRTUAL_DEST: /webhook
