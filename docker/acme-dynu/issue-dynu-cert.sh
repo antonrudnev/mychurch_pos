@@ -6,24 +6,21 @@ set -eu
 : "${Dynu_ClientId:?Set DYNU_CLIENT_ID in .env for DNS-01}"
 : "${Dynu_Secret:?Set DYNU_CLIENT_SECRET in .env for DNS-01}"
 
+# Разбиваем строку DOMAIN (через запятую) на отдельные домены
 DOMAINS=$(echo "$DOMAIN" | tr ',' ' ')
 
-DOMAIN_ARGS=""
 PRIMARY_DOMAIN=""
-SUBDOMAINS=""
+DOMAIN_ARGS=""
 
 for d in $DOMAINS; do
+    # Удаляем случайные пробелы
     d=$(echo "$d" | xargs)
     [ -z "$d" ] && continue
 
     if [ -z "$PRIMARY_DOMAIN" ]; then
         PRIMARY_DOMAIN="$d"
-        DOMAIN_ARGS="-d $d"
-    else
-        SUBDOMAINS="$SUBDOMAINS $d"
-        SUB_PREFIX="${d%%.*}"
-        DOMAIN_ARGS="$DOMAIN_ARGS -d $d --challenge-alias _acme-challenge-${SUB_PREFIX}.${PRIMARY_DOMAIN}"
     fi
+    DOMAIN_ARGS="$DOMAIN_ARGS -d $d"
 done
 
 if [ -z "$PRIMARY_DOMAIN" ]; then
@@ -33,31 +30,37 @@ fi
 
 acme.sh --set-default-ca --server letsencrypt
 
+# Выпускаем мультидоменный сертификат для всех указанных доменов
+# (Флаг || true или проверка кода возврата 2 нужны на случай, если сертификат уже выпущен и не требует продления при рестарте контейнера)
 set +e
-# shellcheck disable=SC2086
 acme.sh --issue --dns dns_dynu $DOMAIN_ARGS --accountemail "$LETSENCRYPT_EMAIL"
-STATUS=$?
+ISSUE_STATUS=$?
 set -e
 
-if [ "$STATUS" -ne 0 ] && [ "$STATUS" -ne 2 ]; then
-    echo "Error: acme.sh --issue failed with exit code $STATUS" >&2
-    exit "$STATUS"
+# Код 0 — успешно выпущен, код 2 — сертификат еще свежий и продление не требуется
+if [ "$ISSUE_STATUS" -ne 0 ] && [ "$ISSUE_STATUS" -ne 2 ]; then
+    echo "Error: acme.sh --issue failed with exit code $ISSUE_STATUS" >&2
+    exit "$ISSUE_STATUS"
 fi
 
-for sub in $SUBDOMAINS; do
-    rm -f "/etc/nginx/certs/$sub.crt" "/etc/nginx/certs/$sub.key"
-done
-
+# Устанавливаем сертификат для основного (первого) домена
 acme.sh --install-cert -d "$PRIMARY_DOMAIN" \
     --key-file "/etc/nginx/certs/$PRIMARY_DOMAIN.key" \
     --fullchain-file "/etc/nginx/certs/$PRIMARY_DOMAIN.crt" \
     --reloadcmd "docker restart nginx-proxy"
 
-for sub in $SUBDOMAINS; do
-    ln -sf "$PRIMARY_DOMAIN.crt" "/etc/nginx/certs/$sub.crt"
-    ln -sf "$PRIMARY_DOMAIN.key" "/etc/nginx/certs/$sub.key"
+# Создаем символические ссылки для всех остальных доменов в списке, чтобы nginx-proxy их подхватил
+for d in $DOMAINS; do
+    d=$(echo "$d" | xargs)
+    [ -z "$d" ] && continue
+
+    if [ "$d" != "$PRIMARY_DOMAIN" ]; then
+        ln -sf "$PRIMARY_DOMAIN.key" "/etc/nginx/certs/$d.key"
+        ln -sf "$PRIMARY_DOMAIN.crt" "/etc/nginx/certs/$d.crt"
+    fi
 done
 
+# Перезапускаем nginx-proxy на случай, если ссылки для поддоменов были созданы впервые
 docker restart nginx-proxy
 
 exec /entry.sh daemon
