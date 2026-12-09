@@ -37,12 +37,17 @@ if not SECRET_KEY:
         raise RuntimeError('SECRET_KEY must be set when DEBUG is disabled.')
     SECRET_KEY = 'django-insecure-development-only-key'
 
-ALLOWED_HOSTS = os.environ.get(
-    'ALLOWED_HOSTS', '*' if DEBUG else ''
-).split(',')
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.environ.get('ALLOWED_HOSTS', '*' if DEBUG else '').split(',')
+    if host.strip()
+]
+
 CSRF_TRUSTED_ORIGINS = [
-    origin for origin in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',')
-    if origin
+    f"{scheme}://{'*' + host if host.startswith('.') else host}"
+    for host in ALLOWED_HOSTS
+    if host != '*'
+    for scheme in (('https', 'http') if DEBUG else ('https',))
 ]
 
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')

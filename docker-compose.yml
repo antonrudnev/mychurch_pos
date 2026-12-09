@@ -72,7 +72,6 @@ services:
       DEBUG: ${TEST_ENVIRONMENT:?Set TEST_ENVIRONMENT in .env}
       TZ: ${TIME_ZONE:-Asia/Novokuznetsk}
       ALLOWED_HOSTS: ${DOMAIN:?Set DOMAIN in .env}
-      CSRF_TRUSTED_ORIGINS: https://${DOMAIN:?Set DOMAIN in .env}
       VIRTUAL_HOST: ${DOMAIN:?Set DOMAIN in .env}
       VIRTUAL_PATH: /
       HTTPS_METHOD: redirect
