@@ -8,6 +8,7 @@ set -eu
 
 DOMAINS=$(echo "$DOMAIN" | tr ',' ' ')
 
+DOMAIN_ARGS=""
 PRIMARY_DOMAIN=""
 SUBDOMAINS=""
 
@@ -17,8 +18,11 @@ for d in $DOMAINS; do
 
     if [ -z "$PRIMARY_DOMAIN" ]; then
         PRIMARY_DOMAIN="$d"
+        DOMAIN_ARGS="-d $d"
     else
         SUBDOMAINS="$SUBDOMAINS $d"
+        SUB_PREFIX="${d%%.*}"
+        DOMAIN_ARGS="$DOMAIN_ARGS -d $d --challenge-alias _acme-challenge-${SUB_PREFIX}.${PRIMARY_DOMAIN}"
     fi
 done
 
@@ -29,41 +33,31 @@ fi
 
 acme.sh --set-default-ca --server letsencrypt
 
-# 1. Основной домен (xenia.webredirect.org) выпускаем через DNS-01 (Dynu API)
 set +e
-acme.sh --issue --dns dns_dynu -d "$PRIMARY_DOMAIN" --accountemail "$LETSENCRYPT_EMAIL"
+# shellcheck disable=SC2086
+acme.sh --issue --dns dns_dynu $DOMAIN_ARGS --accountemail "$LETSENCRYPT_EMAIL"
 STATUS=$?
 set -e
 
 if [ "$STATUS" -ne 0 ] && [ "$STATUS" -ne 2 ]; then
-    echo "Error: acme.sh --issue (DNS-01) failed for $PRIMARY_DOMAIN with exit code $STATUS" >&2
+    echo "Error: acme.sh --issue failed with exit code $STATUS" >&2
     exit "$STATUS"
 fi
+
+for sub in $SUBDOMAINS; do
+    rm -f "/etc/nginx/certs/$sub.crt" "/etc/nginx/certs/$sub.key"
+done
 
 acme.sh --install-cert -d "$PRIMARY_DOMAIN" \
     --key-file "/etc/nginx/certs/$PRIMARY_DOMAIN.key" \
     --fullchain-file "/etc/nginx/certs/$PRIMARY_DOMAIN.crt" \
     --reloadcmd "docker restart nginx-proxy"
 
-# 2. Поддомены (us1, us2, nvkz) выпускаем через HTTP-01 (webroot на 80 порту)
 for sub in $SUBDOMAINS; do
-    [ -L "/etc/nginx/certs/$sub.crt" ] && rm -f "/etc/nginx/certs/$sub.crt"
-    [ -L "/etc/nginx/certs/$sub.key" ] && rm -f "/etc/nginx/certs/$sub.key"
-
-    set +e
-    acme.sh --issue --webroot /usr/share/nginx/html -d "$sub" --accountemail "$LETSENCRYPT_EMAIL"
-    SUB_STATUS=$?
-    set -e
-
-    if [ "$SUB_STATUS" -ne 0 ] && [ "$SUB_STATUS" -ne 2 ]; then
-        echo "Error: acme.sh --issue (HTTP-01) failed for $sub with exit code $SUB_STATUS" >&2
-        exit "$SUB_STATUS"
-    fi
-
-    acme.sh --install-cert -d "$sub" \
-        --key-file "/etc/nginx/certs/$sub.key" \
-        --fullchain-file "/etc/nginx/certs/$sub.crt" \
-        --reloadcmd "docker restart nginx-proxy"
+    ln -sf "$PRIMARY_DOMAIN.crt" "/etc/nginx/certs/$sub.crt"
+    ln -sf "$PRIMARY_DOMAIN.key" "/etc/nginx/certs/$sub.key"
 done
+
+docker restart nginx-proxy
 
 exec /entry.sh daemon
