@@ -6,21 +6,20 @@ set -eu
 : "${Dynu_ClientId:?Set DYNU_CLIENT_ID in .env for DNS-01}"
 : "${Dynu_Secret:?Set DYNU_CLIENT_SECRET in .env for DNS-01}"
 
-# Разбиваем строку DOMAIN (через запятую) на отдельные домены
 DOMAINS=$(echo "$DOMAIN" | tr ',' ' ')
 
 PRIMARY_DOMAIN=""
-DOMAIN_ARGS=""
+SUBDOMAINS=""
 
 for d in $DOMAINS; do
-    # Удаляем случайные пробелы
     d=$(echo "$d" | xargs)
     [ -z "$d" ] && continue
 
     if [ -z "$PRIMARY_DOMAIN" ]; then
         PRIMARY_DOMAIN="$d"
+    else
+        SUBDOMAINS="$SUBDOMAINS $d"
     fi
-    DOMAIN_ARGS="$DOMAIN_ARGS -d $d"
 done
 
 if [ -z "$PRIMARY_DOMAIN" ]; then
@@ -30,37 +29,41 @@ fi
 
 acme.sh --set-default-ca --server letsencrypt
 
-# Выпускаем мультидоменный сертификат для всех указанных доменов
-# (Флаг || true или проверка кода возврата 2 нужны на случай, если сертификат уже выпущен и не требует продления при рестарте контейнера)
+# 1. Основной домен (xenia.webredirect.org) выпускаем через DNS-01 (Dynu API)
 set +e
-acme.sh --issue --dns dns_dynu $DOMAIN_ARGS --accountemail "$LETSENCRYPT_EMAIL"
-ISSUE_STATUS=$?
+acme.sh --issue --dns dns_dynu -d "$PRIMARY_DOMAIN" --accountemail "$LETSENCRYPT_EMAIL"
+STATUS=$?
 set -e
 
-# Код 0 — успешно выпущен, код 2 — сертификат еще свежий и продление не требуется
-if [ "$ISSUE_STATUS" -ne 0 ] && [ "$ISSUE_STATUS" -ne 2 ]; then
-    echo "Error: acme.sh --issue failed with exit code $ISSUE_STATUS" >&2
-    exit "$ISSUE_STATUS"
+if [ "$STATUS" -ne 0 ] && [ "$STATUS" -ne 2 ]; then
+    echo "Error: acme.sh --issue (DNS-01) failed for $PRIMARY_DOMAIN with exit code $STATUS" >&2
+    exit "$STATUS"
 fi
 
-# Устанавливаем сертификат для основного (первого) домена
 acme.sh --install-cert -d "$PRIMARY_DOMAIN" \
     --key-file "/etc/nginx/certs/$PRIMARY_DOMAIN.key" \
     --fullchain-file "/etc/nginx/certs/$PRIMARY_DOMAIN.crt" \
     --reloadcmd "docker restart nginx-proxy"
 
-# Создаем символические ссылки для всех остальных доменов в списке, чтобы nginx-proxy их подхватил
-for d in $DOMAINS; do
-    d=$(echo "$d" | xargs)
-    [ -z "$d" ] && continue
+# 2. Поддомены (us1, us2, nvkz) выпускаем через HTTP-01 (webroot на 80 порту)
+for sub in $SUBDOMAINS; do
+    [ -L "/etc/nginx/certs/$sub.crt" ] && rm -f "/etc/nginx/certs/$sub.crt"
+    [ -L "/etc/nginx/certs/$sub.key" ] && rm -f "/etc/nginx/certs/$sub.key"
 
-    if [ "$d" != "$PRIMARY_DOMAIN" ]; then
-        ln -sf "$PRIMARY_DOMAIN.key" "/etc/nginx/certs/$d.key"
-        ln -sf "$PRIMARY_DOMAIN.crt" "/etc/nginx/certs/$d.crt"
+    set +e
+    acme.sh --issue --webroot /usr/share/nginx/html -d "$sub" --accountemail "$LETSENCRYPT_EMAIL"
+    SUB_STATUS=$?
+    set -e
+
+    if [ "$SUB_STATUS" -ne 0 ] && [ "$SUB_STATUS" -ne 2 ]; then
+        echo "Error: acme.sh --issue (HTTP-01) failed for $sub with exit code $SUB_STATUS" >&2
+        exit "$SUB_STATUS"
     fi
-done
 
-# Перезапускаем nginx-proxy на случай, если ссылки для поддоменов были созданы впервые
-docker restart nginx-proxy
+    acme.sh --install-cert -d "$sub" \
+        --key-file "/etc/nginx/certs/$sub.key" \
+        --fullchain-file "/etc/nginx/certs/$sub.crt" \
+        --reloadcmd "docker restart nginx-proxy"
+done
 
 exec /entry.sh daemon
