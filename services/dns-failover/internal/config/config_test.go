@@ -72,12 +72,26 @@ func TestLoadEmptyNodeHostDisables(t *testing.T) {
 	}
 }
 
-func TestLoadMissingRequiredVariable(t *testing.T) {
+func TestLoadEmptyPublicHostDisables(t *testing.T) {
 	clearEnvironment(t)
 	setRequiredEnvironment(t)
 	t.Setenv("PUBLIC_HOST", "")
 
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Disabled {
+		t.Fatalf("config = %#v, want disabled empty PUBLIC_HOST", cfg)
+	}
+}
+
+func TestLoadMissingRequiredVariable(t *testing.T) {
+	clearEnvironment(t)
+	setRequiredEnvironment(t)
+	t.Setenv("DATABASE_URL", "")
+
 	if _, err := Load(); err == nil {
-		t.Fatal("Load succeeded without PUBLIC_HOST")
+		t.Fatal("Load succeeded without DATABASE_URL")
 	}
 }

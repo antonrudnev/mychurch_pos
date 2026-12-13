@@ -61,7 +61,7 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
-	if testEnvironment || cfg.NodeHost == "" {
+	if testEnvironment || cfg.PublicHost == "" || cfg.NodeHost == "" {
 		cfg.Disabled = true
 		return cfg, nil
 	}
@@ -77,7 +77,6 @@ func Load() (Config, error) {
 	}
 
 	for name, value := range map[string]string{
-		"PUBLIC_HOST":        cfg.PublicHost,
 		"DATABASE_URL":       cfg.DatabaseURL,
 		"DYNU_CLIENT_ID":     cfg.DynuClientID,
 		"DYNU_CLIENT_SECRET": cfg.DynuClientSecret,

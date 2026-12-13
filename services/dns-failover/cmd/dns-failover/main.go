@@ -34,7 +34,7 @@ func run() error {
 		return fmt.Errorf("load configuration: %w", err)
 	}
 	if cfg.Disabled {
-		logger.Info("dns-failover disabled: TEST_ENVIRONMENT is true or NODE_HOST is empty")
+		logger.Info("dns-failover disabled: TEST_ENVIRONMENT is true, or PUBLIC_HOST / NODE_HOST is empty")
 		return nil
 	}
 
