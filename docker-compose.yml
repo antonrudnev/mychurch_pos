@@ -100,6 +100,15 @@ services:
       VIRTUAL_DEST: /webhook
       VIRTUAL_PORT: "8080"
 
+  dns-failover:
+    image: ghcr.io/antonrudnev/mychurch-dns-failover:latest
+    restart: unless-stopped
+    mem_limit: 32m
+    memswap_limit: 32m
+    env_file: .env
+    depends_on:
+      - web
+
   redis:
     image: redis:8-alpine
     profiles:
