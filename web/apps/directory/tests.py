@@ -1,6 +1,9 @@
 import json
+import csv
+import io
 import os
 import tempfile
+import zipfile
 from pathlib import Path
 from decimal import Decimal
 
@@ -15,6 +18,274 @@ from io import StringIO
 from unittest.mock import patch
 
 from .models import Item, ItemType
+
+
+class DirectoryExportTests(TestCase):
+    def setUp(self):
+        self.group = ItemType.objects.create(
+            name="Группа",
+            handle="group",
+            is_product_group=True,
+            is_open_list=False,
+            order_number=1,
+        )
+        self.category_b = ItemType.objects.create(
+            name="Категория Б",
+            handle="category-b",
+            is_product_group=False,
+            is_open_list=True,
+            order_number=2,
+        )
+        self.category_a = ItemType.objects.create(
+            name="Категория А",
+            handle="category-a",
+            is_product_group=False,
+            is_open_list=False,
+            order_number=1,
+        )
+        ItemType.objects.filter(pk=self.category_a.pk).update(order_number=1)
+        ItemType.objects.filter(pk=self.category_b.pk).update(order_number=2)
+        ItemType.objects.filter(pk=self.group.pk).update(order_number=1)
+        self.category_a.refresh_from_db()
+        self.category_b.refresh_from_db()
+        self.group.refresh_from_db()
+
+        position_b = Item.objects.create(
+            item_type=self.category_a,
+            name="Позиция Б",
+            handle="position-b",
+            price=Decimal("12.50"),
+            is_active=False,
+            order_number=2,
+        )
+        position_a = Item.objects.create(
+            item_type=self.category_a,
+            name="Позиция А",
+            handle="position-a",
+            price=None,
+            is_active=True,
+            order_number=1,
+        )
+        position_c = Item.objects.create(
+            item_type=self.category_b,
+            name="Позиция В",
+            handle="position-c",
+            price=Decimal("0.00"),
+            is_active=True,
+            order_number=1,
+        )
+        Item.objects.filter(pk=position_b.pk).update(order_number=2)
+        Item.objects.filter(pk=position_a.pk).update(order_number=1)
+        Item.objects.filter(pk=position_c.pk).update(order_number=1)
+
+    def read_export_zip(self, archive_bytes):
+        with zipfile.ZipFile(io.BytesIO(archive_bytes), "r") as archive:
+            self.assertEqual(
+                set(archive.namelist()),
+                {
+                    "01_directory_itemtype.csv",
+                    "02_directory_item.csv",
+                },
+            )
+            payloads = {
+                name: archive.read(name)
+                for name in archive.namelist()
+            }
+        return payloads
+
+    def test_zip_format_headers_encoding_and_sorting(self):
+        from .services.export_data import build_directory_export_zip
+
+        Item.objects.create(
+            item_type=self.category_b,
+            name="Одинаковая",
+            handle="duplicate-2",
+            price=None,
+            is_active=True,
+            order_number=2,
+        )
+        Item.objects.create(
+            item_type=self.category_b,
+            name="Одинаковая",
+            handle="duplicate-1",
+            price=None,
+            is_active=False,
+            order_number=1,
+        )
+        Item.objects.filter(handle="duplicate-1").update(order_number=1)
+        Item.objects.filter(handle="duplicate-2").update(order_number=2)
+
+        archive_bytes, filename = build_directory_export_zip()
+        payloads = self.read_export_zip(archive_bytes)
+        self.assertRegex(filename, r"^directory_export_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}\.zip$")
+
+        for payload in payloads.values():
+            self.assertTrue(payload.startswith(b"\xef\xbb\xbf"))
+
+        itemtype_payload = payloads["01_directory_itemtype.csv"].decode(
+            "utf-8-sig"
+        )
+        itemtype_rows = list(csv.DictReader(io.StringIO(itemtype_payload)))
+        self.assertEqual(
+            list(itemtype_rows[0].keys()),
+            [
+                "name",
+                "handle",
+                "is_product_group",
+                "is_open_list",
+                "order_number",
+            ],
+        )
+        self.assertEqual(
+            [row["handle"] for row in itemtype_rows],
+            ["category-a", "category-b", "group"],
+        )
+
+        item_payload = payloads["02_directory_item.csv"].decode("utf-8-sig")
+        item_rows = list(csv.DictReader(io.StringIO(item_payload)))
+        self.assertEqual(
+            list(item_rows[0].keys()),
+            [
+                "fk__directory_itemtype__handle",
+                "name",
+                "handle",
+                "price",
+                "is_active",
+                "order_number",
+            ],
+        )
+        duplicate_rows = [
+            row for row in item_rows
+            if row["name"] == "Одинаковая"
+        ]
+        self.assertEqual(
+            [row["handle"] for row in duplicate_rows],
+            ["duplicate-1", "duplicate-2"],
+        )
+        self.assertEqual(item_rows[0]["price"], "")
+
+    def test_export_management_command_round_trip(self):
+        with tempfile.TemporaryDirectory() as output_dir:
+            output_dir = Path(output_dir)
+            archive_path = output_dir / "catalog.zip"
+            call_command("export_data", output=archive_path)
+
+            extracted_dir = output_dir / "extracted"
+            extracted_dir.mkdir()
+            with zipfile.ZipFile(archive_path, "r") as archive:
+                archive.extractall(extracted_dir)
+
+            itemtype_before = list(
+                ItemType.objects.order_by("handle").values(
+                    "name",
+                    "handle",
+                    "is_product_group",
+                    "is_open_list",
+                    "order_number",
+                )
+            )
+            item_before = list(
+                Item.objects.order_by("handle").values(
+                    "item_type__handle",
+                    "name",
+                    "handle",
+                    "price",
+                    "is_active",
+                    "order_number",
+                )
+            )
+
+            Item.objects.all().delete()
+            ItemType.objects.all().delete()
+            call_command("upload_data", data_dir=extracted_dir)
+
+            self.assertEqual(
+                list(
+                    ItemType.objects.order_by("handle").values(
+                        "name",
+                        "handle",
+                        "is_product_group",
+                        "is_open_list",
+                        "order_number",
+                    )
+                ),
+                itemtype_before,
+            )
+            self.assertEqual(
+                list(
+                    Item.objects.order_by("handle").values(
+                        "item_type__handle",
+                        "name",
+                        "handle",
+                        "price",
+                        "is_active",
+                        "order_number",
+                    )
+                ),
+                item_before,
+            )
+
+    def test_admin_export_button_and_download(self):
+        User = get_user_model()
+        user = User.objects.create_user(
+            username="directory-admin",
+            password="test-password",
+            is_staff=True,
+        )
+        permissions = Permission.objects.filter(
+            content_type__app_label="directory",
+            codename__in=("view_item", "view_itemtype"),
+        )
+        user.user_permissions.add(*permissions)
+        self.client.force_login(user)
+
+        changelist = self.client.get(reverse("admin:directory_item_changelist"))
+        self.assertContains(changelist, "Выгрузить справочник (ZIP)")
+
+        download = self.client.get(
+            reverse("admin:directory_item_export_zip")
+            + "?is_active__exact=0",
+        )
+        self.assertEqual(download.status_code, 200)
+        self.assertEqual(download["Content-Type"], "application/zip")
+        self.assertIn("attachment;", download["Content-Disposition"])
+        with zipfile.ZipFile(io.BytesIO(download.content), "r") as archive:
+            item_payload = archive.read("02_directory_item.csv").decode("utf-8-sig")
+            item_rows = list(csv.DictReader(io.StringIO(item_payload)))
+        self.assertEqual(
+            {row["handle"] for row in item_rows},
+            {"position-a", "position-b", "position-c"},
+        )
+
+    def test_admin_export_denies_missing_view_permissions(self):
+        User = get_user_model()
+        user = User.objects.create_user(
+            username="limited-directory-user",
+            password="test-password",
+            is_staff=True,
+        )
+        view_item = Permission.objects.get(
+            content_type__app_label="directory",
+            codename="view_item",
+        )
+        user.user_permissions.add(view_item)
+        self.client.force_login(user)
+
+        response = self.client.get(
+            reverse("admin:directory_item_export_zip")
+        )
+        self.assertEqual(response.status_code, 403)
+
+        user.user_permissions.clear()
+        view_itemtype = Permission.objects.get(
+            content_type__app_label="directory",
+            codename="view_itemtype",
+        )
+        user.user_permissions.add(view_itemtype)
+        response = self.client.get(
+            reverse("admin:directory_item_export_zip")
+        )
+        self.assertEqual(response.status_code, 403)
 
 
 class UploadDataCommandTests(TestCase):

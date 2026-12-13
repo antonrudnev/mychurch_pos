@@ -1,4 +1,9 @@
 from django.contrib import admin
+from django.core.exceptions import PermissionDenied
+from django.http import HttpResponse
+from django.urls import path
+
+from .services.export_data import build_directory_export_zip
 
 from .models import Item, ItemType
 
@@ -39,6 +44,40 @@ class ItemAdmin(admin.ModelAdmin):
             'fields': ('is_active', 'order_number')
         }),
     )
+
+    def get_urls(self):
+        urls = super().get_urls()
+        custom_urls = [
+            path(
+                "export-zip/",
+                self.admin_site.admin_view(self.export_zip_view),
+                name="directory_item_export_zip",
+            ),
+        ]
+        return custom_urls + urls
+
+    def export_zip_view(self, request):
+        if not (
+            self.has_view_permission(request)
+            and request.user.has_perm("directory.view_itemtype")
+        ):
+            raise PermissionDenied
+
+        archive_bytes, filename = build_directory_export_zip()
+        response = HttpResponse(
+            archive_bytes,
+            content_type="application/zip",
+        )
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
+
+    def changelist_view(self, request, extra_context=None):
+        extra_context = extra_context or {}
+        extra_context["has_export_permission"] = (
+            self.has_view_permission(request)
+            and request.user.has_perm("directory.view_itemtype")
+        )
+        return super().changelist_view(request, extra_context=extra_context)
 
     @admin.display(description='Цена / Рекомендуемый взнос', ordering='price')
     def display_price(self, obj):
