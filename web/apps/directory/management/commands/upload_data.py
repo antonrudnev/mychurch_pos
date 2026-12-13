@@ -1,27 +1,17 @@
-import argparse
 import csv
-import os
 import re
-import sys
 from pathlib import Path
 from typing import Any
 
-from django.core.exceptions import FieldDoesNotExist
-
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DATA_DIRECTORY = PROJECT_ROOT / "scripts" / "sample_data"
-TABLE_FILE_PATTERN = re.compile(r"^\d+_(?P<table>.+)$")
-
-sys.path.insert(0, str(PROJECT_ROOT))
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
-
-import django
-
-django.setup()
-
 from django.apps import apps
+from django.core.exceptions import FieldDoesNotExist
+from django.core.management.base import BaseCommand
 from django.db import DEFAULT_DB_ALIAS, transaction
 from django.db.models import Model, UniqueConstraint
+
+
+TABLE_FILE_PATTERN = re.compile(r"^\d+_(?P<table>.+)$")
+DEFAULT_DATA_DIRECTORY = Path(__file__).resolve().parents[2] / "data"
 
 
 def get_table_name(csv_path: Path) -> str:
@@ -43,13 +33,13 @@ def get_model_for_table(table_name: str) -> type[Model]:
 def get_model_field(model: type[Model], field_name: str):
     try:
         return model._meta.get_field(field_name)
-    except FieldDoesNotExist as exc:
+    except FieldDoesNotExist:
         for field in model._meta.concrete_fields:
             if field.column == field_name:
                 return field
         raise ValueError(
             f"Model {model._meta.label} has no field or column {field_name!r}."
-        ) from exc
+        )
 
 
 def find_foreign_key(model: type[Model], table_name: str):
@@ -227,32 +217,46 @@ def import_csv(csv_path: Path, database: str = DEFAULT_DB_ALIAS) -> tuple[int, i
     return inserted, skipped
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Upload sample CSV data.")
-    parser.add_argument(
-        "--skip",
-        action="store_true",
-        help="Skip uploading sample data.",
-    )
-    args = parser.parse_args()
-    if args.skip:
-        print("Skipping sample data upload.")
-        return
+class Command(BaseCommand):
+    help = "Upload sample CSV data."
 
-    csv_files = sorted(DATA_DIRECTORY.glob("*.csv"))
-    if not csv_files:
-        print(f"No CSV files found in {DATA_DIRECTORY}.")
-        return
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--skip",
+            action="store_true",
+            help="Skip uploading sample data.",
+        )
+        parser.add_argument(
+            "--data-dir",
+            type=Path,
+            default=DEFAULT_DATA_DIRECTORY,
+            help="Directory containing the CSV files.",
+        )
+        parser.add_argument(
+            "--database",
+            default=DEFAULT_DB_ALIAS,
+            help="Database alias to use.",
+        )
 
-    results = []
-    with transaction.atomic(using=DEFAULT_DB_ALIAS):
-        for csv_path in csv_files:
-            inserted, skipped = import_csv(csv_path)
-            results.append((csv_path.name, inserted, skipped))
+    def handle(self, *args, **options):
+        if options["skip"]:
+            self.stdout.write("Skipping sample data upload.")
+            return
 
-    for file_name, inserted, skipped in results:
-        print(f"{file_name}: inserted {inserted}, skipped {skipped} existing")
+        data_directory = options["data_dir"]
+        database = options["database"]
+        csv_files = sorted(data_directory.glob("*.csv"))
+        if not csv_files:
+            self.stdout.write(f"No CSV files found in {data_directory}.")
+            return
 
+        results = []
+        with transaction.atomic(using=database):
+            for csv_path in csv_files:
+                inserted, skipped = import_csv(csv_path, database)
+                results.append((csv_path.name, inserted, skipped))
 
-if __name__ == "__main__":
-    main()
+        for file_name, inserted, skipped in results:
+            self.stdout.write(
+                f"{file_name}: inserted {inserted}, skipped {skipped} existing"
+            )

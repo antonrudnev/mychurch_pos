@@ -47,7 +47,7 @@ mychurch_pos/
 │   │   ├── reports/       # Типы отчётов и архив HTML-дампов
 │   │   └── transactions/  # Журнал транзакций, мягкое удаление и аудит
 │   ├── config/            # Настройки проекта Django
-│   ├── scripts/           # Загрузка данных и создание суперпользователя
+│   ├── apps/directory/data/ # Начальные CSV-данные
 │   ├── static/            # Статические ресурсы
 │   ├── templates/         # HTML-шаблоны
 │   ├── Dockerfile
@@ -116,8 +116,8 @@ chmod +x start-compose.sh
 
 При старте контейнер `web` автоматически выполняет:
 1. `python manage.py migrate` - применение миграций базы данных.
-2. `python scripts/data_upload.py` - загрузку базовых категорий, номенклатуры и типов отчётов.
-3. `python scripts/ensure_superuser.py` - создание учётной записи администратора.
+2. `python manage.py upload_data` - загрузку базовых категорий, номенклатуры и типов отчётов.
+3. `python manage.py ensure_superuser` - создание учётной записи администратора.
 4. Запуск `gunicorn` на порту `8000` за обратным прокси `nginx-proxy` (порты `80` и `443` с редиректом на HTTPS).
 
 ---
@@ -133,7 +133,7 @@ chmod +x start-compose.sh
 2. Примените миграции, загрузите начальные справочники и запустите сервер разработки:
    ```bash
    python web/manage.py migrate
-   python web/scripts/data_upload.py
+   python web/manage.py upload_data
    python web/manage.py runserver
    ```
    Go-сервис синхронизации запускается отдельно: `cd services/doc-scanner && go run main.go`.

@@ -47,7 +47,7 @@ mychurch_pos/
 │   │   ├── reports/       # Report types and HTML snapshot archive
 │   │   └── transactions/  # Transaction journal, soft-delete, and auditing
 │   ├── config/            # Django project configuration
-│   ├── scripts/           # Seed and superuser setup scripts
+│   ├── apps/directory/data/ # Seed CSV data
 │   ├── static/            # Static assets
 │   ├── templates/         # HTML templates
 │   ├── Dockerfile
@@ -116,8 +116,8 @@ The `start-compose.sh` script automatically checks for `DYNU_CLIENT_ID` and `DYN
 
 On startup, the `web` container automatically runs:
 1. `python manage.py migrate` - applies database migrations.
-2. `python scripts/data_upload.py` - loads default categories, items, and report types.
-3. `python scripts/ensure_superuser.py` - creates the initial admin account.
+2. `python manage.py upload_data` - loads default categories, items, and report types.
+3. `python manage.py ensure_superuser` - creates the initial admin account.
 4. Starts `gunicorn` on port `8000` behind `nginx-proxy` (ports `80` and `443` with HTTPS redirect).
 
 ---
@@ -133,7 +133,7 @@ On startup, the `web` container automatically runs:
 2. Apply migrations, load initial directory data, and start the development server:
    ```bash
    python web/manage.py migrate
-   python web/scripts/data_upload.py
+   python web/manage.py upload_data
    python web/manage.py runserver
    ```
    Run the Dropbox sync service separately with `cd services/doc-scanner && go run main.go`.

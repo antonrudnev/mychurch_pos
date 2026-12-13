@@ -1,12 +1,98 @@
 import json
+import os
+import tempfile
+from pathlib import Path
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import TestCase
 from django.urls import reverse
+from django.db import DEFAULT_DB_ALIAS
+from io import StringIO
+from unittest.mock import patch
 
 from .models import Item, ItemType
+
+
+class UploadDataCommandTests(TestCase):
+    def test_skip_does_not_load_csv_files(self):
+        with tempfile.TemporaryDirectory() as data_dir:
+            csv_path = Path(data_dir) / "01_directory_itemtype.csv"
+            csv_path.write_text(
+                "name,handle,is_product_group,is_open_list,order_number\n"
+                "Тестовая категория,test-category,0,0,1\n",
+                encoding="utf-8",
+            )
+
+            call_command("upload_data", skip=True, data_dir=Path(data_dir))
+
+            self.assertFalse(
+                ItemType.objects.filter(handle="test-category").exists()
+            )
+
+    def test_loads_test_csv_and_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as data_dir:
+            csv_path = Path(data_dir) / "01_directory_itemtype.csv"
+            csv_path.write_text(
+                "name,handle,is_product_group,is_open_list,order_number\n"
+                "Тестовая категория,test-category,0,0,1\n",
+                encoding="utf-8",
+            )
+
+            stdout = StringIO()
+            call_command(
+                "upload_data",
+                data_dir=Path(data_dir),
+                database=DEFAULT_DB_ALIAS,
+                stdout=stdout,
+            )
+            self.assertTrue(
+                ItemType.objects.filter(handle="test-category").exists()
+            )
+
+            call_command(
+                "upload_data",
+                data_dir=Path(data_dir),
+                database=DEFAULT_DB_ALIAS,
+                stdout=stdout,
+            )
+            self.assertEqual(
+                ItemType.objects.filter(handle="test-category").count(),
+                1,
+            )
+
+
+class EnsureSuperuserCommandTests(TestCase):
+    environment = {
+        "DJANGO_SUPERUSER_USERNAME": "initial-admin",
+        "DJANGO_SUPERUSER_EMAIL": "admin@example.com",
+        "DJANGO_SUPERUSER_PASSWORD": "test-password",
+    }
+
+    def test_creates_and_accepts_existing_superuser(self):
+        with patch.dict(os.environ, self.environment, clear=False):
+            call_command("ensure_superuser")
+            call_command("ensure_superuser")
+
+        User = get_user_model()
+        user = User.objects.get(username="initial-admin")
+        self.assertTrue(user.is_superuser)
+        self.assertTrue(user.is_staff)
+
+    def test_existing_regular_user_raises_command_error(self):
+        User = get_user_model()
+        User.objects.create_user(
+            username="initial-admin",
+            email="user@example.com",
+            password="test-password",
+        )
+
+        with patch.dict(os.environ, self.environment, clear=False):
+            with self.assertRaises(CommandError):
+                call_command("ensure_superuser")
 
 
 class DirectoryViewsTests(TestCase):

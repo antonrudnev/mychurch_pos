@@ -83,8 +83,8 @@ services:
         max-file: "3"
     command: >
       sh -c "python manage.py migrate &&
-             python scripts/data_upload.py --skip &&
-             python scripts/ensure_superuser.py &&
+             python manage.py upload_data --skip &&
+             python manage.py ensure_superuser &&
              exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 2 --threads 4 --max-requests 500 --max-requests-jitter 50"
 
   doc-scanner:
