@@ -11,6 +11,86 @@ import (
 	"docscanner/internal/storage/testhelper"
 )
 
+func TestRecentIncomingDocumentsPrioritizesOCRQueueStatuses(t *testing.T) {
+	ctx := context.Background()
+	repository, err := Open(ctx, "", filepath.Join(t.TempDir(), "priority.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+	testhelper.SetupTestSchema(t, repository.db)
+
+	_, err = repository.db.Exec(`
+		INSERT INTO integrations_incomingdocument
+			(id, document_type, dropbox_file_id, original_name, dropbox_path, local_file, status, created_at)
+		VALUES
+			(1, 'product_report', 'id:processed', 'processed.pdf', '/processed.pdf', 'processed.pdf', 'processed', '2026-12-12 12:00:00'),
+			(2, 'product_report', 'id:downloaded', 'downloaded.pdf', '/downloaded.pdf', 'downloaded.pdf', 'downloaded', '2026-12-10 12:00:00'),
+			(3, 'product_report', 'id:processing', 'processing.pdf', '/processing.pdf', 'processing.pdf', 'processing', '2026-12-09 12:00:00');
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	recent, err := repository.RecentIncomingDocuments(ctx, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recent) != 2 ||
+		recent[0].DropboxID != "id:downloaded" ||
+		recent[1].DropboxID != "id:processing" {
+		t.Fatalf("recent incoming documents = %#v, want downloaded then processing", recent)
+	}
+}
+
+func TestMarkDocumentErrorByDropboxIDPreservesRecognizedDocuments(t *testing.T) {
+	ctx := context.Background()
+	repository, err := Open(ctx, "", filepath.Join(t.TempDir(), "mark-error.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+	testhelper.SetupTestSchema(t, repository.db)
+
+	_, err = repository.db.Exec(`
+		INSERT INTO integrations_incomingdocument
+			(id, document_type, dropbox_file_id, original_name, dropbox_path, local_file, status, created_at)
+		VALUES
+			(1, 'product_report', 'id:downloaded', 'downloaded.pdf', '/downloaded.pdf', 'downloaded.pdf', 'downloaded', '2026-12-12 12:00:00'),
+			(2, 'product_report', 'id:processing', 'processing.pdf', '/processing.pdf', 'processing.pdf', 'processing', '2026-12-12 11:00:00'),
+			(3, 'product_report', 'id:processed', 'processed.pdf', '/processed.pdf', 'processed.pdf', 'processed', '2026-12-12 10:00:00');
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, dropboxID := range []string{"id:downloaded", "id:processing", "id:processed"} {
+		if err := repository.MarkDocumentErrorByDropboxID(ctx, dropboxID, "Dropbox download failed"); err != nil {
+			t.Fatalf("mark %q error: %v", dropboxID, err)
+		}
+	}
+
+	rows := map[string]string{}
+	dbRows, err := repository.db.Query(`
+		SELECT dropbox_file_id, status
+		FROM integrations_incomingdocument
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dbRows.Close()
+	for dbRows.Next() {
+		var dropboxID, status string
+		if err := dbRows.Scan(&dropboxID, &status); err != nil {
+			t.Fatal(err)
+		}
+		rows[dropboxID] = status
+	}
+	if rows["id:downloaded"] != "error" || rows["id:processing"] != "error" || rows["id:processed"] != "processed" {
+		t.Fatalf("document statuses = %#v", rows)
+	}
+}
+
 func TestRepositoryQueriesAndInsertsIdempotently(t *testing.T) {
 	ctx := context.Background()
 	repository, err := Open(ctx, "", filepath.Join(t.TempDir(), "shared.sqlite3"))

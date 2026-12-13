@@ -119,20 +119,41 @@ func (s *Syncer) ensureLocalFilesWithClient(
 		if client == nil {
 			client, err = s.filesClient(ctx)
 			if err != nil {
-				return fmt.Errorf("create Dropbox client for local file recovery: %w", err)
+				initErr := fmt.Errorf("create Dropbox client for local file recovery: %w", err)
+				markErr := s.repository.MarkDocumentErrorByDropboxID(
+					ctx,
+					document.DropboxID,
+					"Не удалось инициализировать клиент Dropbox: "+err.Error(),
+				)
+				if markErr != nil {
+					return errors.Join(initErr, markErr)
+				}
+				return initErr
 			}
 		}
 		if err := downloadStoredDocument(ctx, client, document, targetDir, targetPath); err != nil {
-			if strings.Contains(err.Error(), "path/not_found") {
+			markErr := s.repository.MarkDocumentErrorByDropboxID(
+				ctx,
+				document.DropboxID,
+				"Не удалось скачать документ из Dropbox: "+err.Error(),
+			)
+			if markErr != nil {
 				s.logger.Warn(
-					"Skipped missing Dropbox file during local backfill",
+					"Failed to mark Dropbox document as error during local backfill",
+					"dropbox_file_id", document.DropboxID,
+					"original_name", document.OriginalName,
+					"download_error", err,
+					"mark_error", markErr,
+				)
+			} else {
+				s.logger.Warn(
+					"Skipped unavailable Dropbox file during local backfill",
 					"dropbox_file_id", document.DropboxID,
 					"original_name", document.OriginalName,
 					"error", err,
 				)
-				continue
 			}
-			return err
+			continue
 		}
 	}
 	return nil

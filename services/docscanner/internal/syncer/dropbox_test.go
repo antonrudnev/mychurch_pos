@@ -261,6 +261,82 @@ func TestEnsureLocalFilesRecoversDocumentsWithoutReinserting(t *testing.T) {
 	}
 }
 
+func TestEnsureLocalFilesDoesNotChangeProcessedDocument(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "db.sqlite3")
+	database, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testhelper.SetupTestSchema(t, database)
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
+	}
+	repository, err := storage.Open(ctx, "", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+
+	document := storage.IncomingDocument{
+		DocumentType: productReport,
+		DropboxID:    "id:processed",
+		OriginalName: "processed.pdf",
+		DropboxPath:  "/reports/processed.pdf",
+		LocalFile: filepath.ToSlash(filepath.Join(
+			"dropbox", productReport, safeLocalFilename("id:processed", "processed.pdf"),
+		)),
+		CreatedAt: time.Now().UTC(),
+	}
+	if inserted, err := repository.InsertIncomingDocument(ctx, document); err != nil || !inserted {
+		t.Fatalf("insert document: inserted=%v error=%v", inserted, err)
+	}
+	statusDatabase, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := statusDatabase.Exec(`
+		UPDATE integrations_incomingdocument
+		SET status = 'processed', error_message = ''
+		WHERE dropbox_file_id = 'id:processed'
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if err := statusDatabase.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	syncer := New(
+		repository,
+		config.Config{DownloadDir: root},
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+	)
+	client := &testFilesClient{downloadErrors: map[string]error{
+		document.DropboxID: errors.New("request timed out"),
+	}}
+	if err := syncer.ensureLocalFilesWithClient(ctx, client); err != nil {
+		t.Fatalf("backfill aborted for processed document: %v", err)
+	}
+
+	var status, errorMessage string
+	statusDatabase, err = sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer statusDatabase.Close()
+	if err := statusDatabase.QueryRow(`
+		SELECT status, error_message
+		FROM integrations_incomingdocument
+		WHERE dropbox_file_id = 'id:processed'
+	`).Scan(&status, &errorMessage); err != nil {
+		t.Fatal(err)
+	}
+	if status != "processed" || errorMessage != "" {
+		t.Fatalf("processed document status/error = %q/%q, want processed/empty", status, errorMessage)
+	}
+}
+
 func TestEnsureLocalFilesSkipsDropboxNotFoundAndContinues(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
@@ -338,8 +414,24 @@ func TestEnsureLocalFilesSkipsDropboxNotFoundAndContinues(t *testing.T) {
 	)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("deleted Dropbox file unexpectedly exists locally: %v", err)
 	}
+	var missingStatus, missingError string
+	statusDatabase, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer statusDatabase.Close()
+	if err := statusDatabase.QueryRow(`
+		SELECT status, error_message
+		FROM integrations_incomingdocument
+		WHERE dropbox_file_id = ?
+	`, missing.DropboxID).Scan(&missingStatus, &missingError); err != nil {
+		t.Fatal(err)
+	}
+	if missingStatus != "error" || !strings.Contains(missingError, "path/not_found") {
+		t.Fatalf("missing document status/error = %q/%q, want error containing path/not_found", missingStatus, missingError)
+	}
 	for _, expected := range []string{
-		"Skipped missing Dropbox file during local backfill",
+		"Skipped unavailable Dropbox file during local backfill",
 		"dropbox_file_id=id:deleted",
 		"original_name=deleted.pdf",
 		"path/not_found",
@@ -354,9 +446,12 @@ func TestEnsureLocalFilesSkipsDropboxNotFoundAndContinues(t *testing.T) {
 			missing.DropboxID: errors.New("request timed out"),
 		},
 	}
-	if err := syncer.ensureLocalFilesWithClient(ctx, client); err == nil ||
-		!strings.Contains(err.Error(), "request timed out") {
-		t.Fatalf("non-not-found download error = %v, want timeout error", err)
+	if err := syncer.ensureLocalFilesWithClient(ctx, client); err != nil {
+		t.Fatalf("non-not-found download error aborted backfill: %v", err)
+	}
+	if len(client.downloadIDs) == 0 ||
+		client.downloadIDs[0] != missing.DropboxID {
+		t.Fatalf("download IDs after timeout = %v, want missing document to be retried", client.downloadIDs)
 	}
 }
 

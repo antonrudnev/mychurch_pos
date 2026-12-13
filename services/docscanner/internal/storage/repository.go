@@ -305,7 +305,7 @@ func (r *Repository) RecentIncomingDocuments(
 	rows, err := r.db.QueryContext(ctx, r.bind(`
 		SELECT document_type, dropbox_file_id, original_name, dropbox_path, local_file, file_size
 		FROM integrations_incomingdocument
-		ORDER BY created_at DESC
+		ORDER BY CASE WHEN status IN ('downloaded', 'processing') THEN 0 ELSE 1 END ASC, created_at DESC
 		LIMIT ?
 	`), limit)
 	if err != nil {
@@ -496,6 +496,21 @@ func (r *Repository) MarkOCRDocumentError(
 		WHERE id = ?
 	`), message, documentID); err != nil {
 		return fmt.Errorf("mark OCR document %d as error: %w", documentID, err)
+	}
+	return nil
+}
+
+func (r *Repository) MarkDocumentErrorByDropboxID(
+	ctx context.Context,
+	dropboxID string,
+	message string,
+) error {
+	if _, err := r.db.ExecContext(ctx, r.bind(`
+		UPDATE integrations_incomingdocument
+		SET status = 'error', error_message = ?
+		WHERE dropbox_file_id = ? AND status IN ('downloaded', 'processing')
+	`), message, dropboxID); err != nil {
+		return fmt.Errorf("mark Dropbox document %q as error: %w", dropboxID, err)
 	}
 	return nil
 }
