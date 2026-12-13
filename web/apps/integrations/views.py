@@ -1,9 +1,11 @@
 import mimetypes
+import os
 import re
 from pathlib import PurePosixPath
 
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.http import FileResponse, HttpResponseNotFound
+from django.db import DatabaseError, connection
+from django.http import FileResponse, HttpResponseNotFound, JsonResponse
 from django.utils.http import content_disposition_header
 from django.views import View
 
@@ -18,6 +20,23 @@ INLINE_CONTENT_TYPES = {
     'image/png',
     'image/webp',
 }
+
+
+def health(request):
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
+    except DatabaseError:
+        return JsonResponse({"status": "error"}, status=503)
+
+    return JsonResponse(
+        {
+            "status": "ok",
+            "node_host": os.getenv("NODE_HOST", ""),
+        },
+        status=200,
+    )
 
 
 class IncomingDocumentFileView(

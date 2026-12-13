@@ -1,4 +1,4 @@
-from django.db import models
+from django.db import models, transaction
 
 
 class DocumentType(models.TextChoices):
@@ -171,3 +171,127 @@ class IncomingDocument(models.Model):
 
     def __str__(self) -> str:
         return (f"[{self.get_document_type_display()}] {self.original_name}")
+
+
+class ClusterNode(models.Model):
+    class Role(models.TextChoices):
+        INTERNAL = "INTERNAL", "Внутренний"
+        EXTERNAL = "EXTERNAL", "Внешний"
+
+    node_host = models.CharField(
+        max_length=255,
+        unique=True,
+        verbose_name="Технический домен узла",
+    )
+    role = models.CharField(
+        max_length=16,
+        choices=Role.choices,
+        default=Role.EXTERNAL,
+        verbose_name="Сетевая роль",
+    )
+    weight = models.IntegerField(
+        default=10,
+        verbose_name="Вес (Приоритет)",
+    )
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name="Активен",
+    )
+    force_override = models.BooleanField(
+        default=False,
+        verbose_name="Принудительный выбор",
+    )
+    last_seen = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="Последний отклик",
+    )
+    visible_external = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name="Доступные внешние узлы",
+    )
+
+    class Meta:
+        verbose_name = "Узел кластера"
+        verbose_name_plural = "Узлы кластера"
+        ordering = ["-force_override", "-weight", "node_host"]
+
+    def __str__(self):
+        return self.node_host
+
+    def save(self, *args, **kwargs):
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            if self.force_override:
+                (
+                    ClusterNode.objects
+                    .exclude(pk=self.pk)
+                    .filter(force_override=True)
+                    .update(force_override=False)
+                )
+
+
+class ClusterState(models.Model):
+    id = models.IntegerField(
+        primary_key=True,
+        default=1,
+        verbose_name="Идентификатор",
+    )
+    last_valid_external = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name="Последние подтвержденные внешние узлы",
+    )
+    updated_at = models.DateTimeField(
+        auto_now=True,
+        verbose_name="Время обновления состояния",
+    )
+
+    class Meta:
+        verbose_name = "Состояние кластера"
+        verbose_name_plural = "Состояние кластера"
+
+    def __str__(self):
+        return f"Состояние кластера (id={self.pk})"
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+
+class DnsSwitchLog(models.Model):
+    class Reason(models.TextChoices):
+        AUTO_SWITCH = "AUTO_SWITCH", "Автопереключение"
+        FORCE_OVERRIDE = "FORCE_OVERRIDE", "Принудительный выбор"
+        DYNAMIC_IP_CHANGED = "DYNAMIC_IP_CHANGED", "Смена динамического IP"
+
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name="Дата и время переключения",
+    )
+    initiator_host = models.CharField(
+        max_length=255,
+        verbose_name="Узел-инициатор",
+    )
+    target_host = models.CharField(
+        max_length=255,
+        verbose_name="Целевой узел",
+    )
+    resolved_ip = models.GenericIPAddressField(
+        protocol="IPv4",
+        verbose_name="Назначенный IP-адрес",
+    )
+    reason = models.CharField(
+        max_length=32,
+        choices=Reason.choices,
+        verbose_name="Причина переключения",
+    )
+
+    class Meta:
+        verbose_name = "Журнал переключений DNS"
+        verbose_name_plural = "Журнал переключений DNS"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.initiator_host} -> {self.target_host}"

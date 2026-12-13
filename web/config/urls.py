@@ -25,6 +25,7 @@ from django.utils._os import safe_join
 
 from config import settings
 from config.views import register_view, sync_incoming_cache_api, welcome_landing_view
+from integrations.views import health
 
 
 @login_required
@@ -47,6 +48,7 @@ def protected_media(request, path):
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('health/', health, name='health'),
     path('', welcome_landing_view, name='home'),
     path('welcome/', welcome_landing_view, name='welcome_landing'),
     path('login/', auth_views.LoginView.as_view(redirect_authenticated_user=True), name='login'),

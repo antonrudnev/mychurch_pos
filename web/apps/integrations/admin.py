@@ -1,4 +1,5 @@
 import json
+from datetime import timedelta
 
 from django.contrib import admin
 from django.contrib import messages
@@ -8,11 +9,130 @@ from django.shortcuts import redirect
 from django.template.response import TemplateResponse
 from django.utils import timezone
 
-from .models import DocumentSyncState, IncomingDocument, OcrIntegrationState
+from .models import (
+    ClusterNode,
+    ClusterState,
+    DocumentSyncState,
+    DnsSwitchLog,
+    IncomingDocument,
+    OcrIntegrationState,
+)
 from .services.document_transfer import (
     build_documents_export_payload,
     import_documents_from_payload,
 )
+
+
+@admin.register(ClusterNode)
+class ClusterNodeAdmin(admin.ModelAdmin):
+    list_display = (
+        "node_host",
+        "role",
+        "weight",
+        "is_active",
+        "force_override",
+        "availability_status",
+        "last_seen",
+    )
+    list_editable = ("weight", "is_active", "force_override")
+    list_filter = ("role", "is_active", "force_override")
+    search_fields = ("node_host",)
+
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request)
+        threshold = timezone.now() - timedelta(seconds=180)
+
+        live_internal_nodes = list(
+            self.model.objects
+            .filter(
+                role=ClusterNode.Role.INTERNAL,
+                is_active=True,
+                last_seen__gte=threshold,
+            )
+            .only("node_host", "visible_external")
+        )
+        live_internal_count = len(live_internal_nodes)
+
+        for obj in queryset:
+            if obj.role == ClusterNode.Role.INTERNAL:
+                if (
+                    obj.is_active
+                    and obj.last_seen is not None
+                    and obj.last_seen >= threshold
+                ):
+                    obj._availability_status = (
+                        f"Активен, видит {len(obj.visible_external or [])} внеш. узлов"
+                    )
+                else:
+                    obj._availability_status = "Выключен / нет отклика"
+                continue
+
+            if live_internal_count == 0:
+                obj._availability_status = (
+                    "Не проверяется (внутренние узлы выключены)"
+                )
+                continue
+
+            visible_count = sum(
+                1
+                for internal_node in live_internal_nodes
+                if obj.node_host in (internal_node.visible_external or [])
+            )
+            if visible_count == live_internal_count:
+                obj._availability_status = (
+                    f"Доступен (виден всем внутренним: "
+                    f"{visible_count}/{live_internal_count})"
+                )
+            elif visible_count > 0:
+                obj._availability_status = (
+                    f"Частично заблокирован (виден "
+                    f"{visible_count}/{live_internal_count})"
+                )
+            else:
+                obj._availability_status = (
+                    f"Заблокирован для внутренних "
+                    f"(0/{live_internal_count})"
+                )
+
+        return queryset
+
+    @admin.display(description="Статус доступности")
+    def availability_status(self, obj):
+        return getattr(obj, "_availability_status", "Не проверяется")
+
+
+@admin.register(ClusterState)
+class ClusterStateAdmin(admin.ModelAdmin):
+    readonly_fields = ("last_valid_external", "updated_at")
+
+    def has_add_permission(self, request):
+        return not ClusterState.objects.filter(pk=1).exists()
+
+
+@admin.register(DnsSwitchLog)
+class DnsSwitchLogAdmin(admin.ModelAdmin):
+    readonly_fields = (
+        "created_at",
+        "initiator_host",
+        "target_host",
+        "resolved_ip",
+        "reason",
+    )
+    list_filter = ("reason", "target_host")
+    list_display = (
+        "created_at",
+        "initiator_host",
+        "target_host",
+        "resolved_ip",
+        "reason",
+    )
+    ordering = ("-created_at",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(DocumentSyncState)

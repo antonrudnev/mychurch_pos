@@ -1,7 +1,10 @@
 import json
+import os
 import re
 import tempfile
+from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from directory.models import Item, ItemType
 from django.contrib.auth import get_user_model
@@ -11,8 +14,12 @@ from django.http import FileResponse
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils.http import content_disposition_header
+from django.contrib.admin.sites import AdminSite
+from django.test import RequestFactory
+from django.utils import timezone
 
-from .models import DocumentType, IncomingDocument
+from .admin import ClusterNodeAdmin
+from .models import ClusterNode, DocumentType, IncomingDocument
 from .services.document_transfer import (
     build_documents_export_payload,
     import_documents_from_payload,
@@ -418,4 +425,152 @@ class IncomingDocumentAdminTransferTests(TestCase):
         self.assertEqual(
             json.loads(response.content)[0]["dropbox_file_id"],
             document.dropbox_file_id,
+        )
+
+
+class ClusterNodeTests(TestCase):
+    def test_force_override_is_unique(self):
+        first = ClusterNode.objects.create(
+            node_host="first.example",
+            force_override=True,
+        )
+        second = ClusterNode.objects.create(
+            node_host="second.example",
+            force_override=True,
+        )
+
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertFalse(first.force_override)
+        self.assertTrue(second.force_override)
+
+        first.force_override = True
+        first.save()
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertTrue(first.force_override)
+        self.assertFalse(second.force_override)
+
+
+class ClusterNodeAdminAvailabilityTests(TestCase):
+    def setUp(self):
+        self.model_admin = ClusterNodeAdmin(ClusterNode, AdminSite())
+        self.request = RequestFactory().get("/admin/integrations/clusternode/")
+
+    def create_internal(self, host, *, active=True, seen=True, visible=None):
+        last_seen = (
+            timezone.now() - timedelta(seconds=60)
+            if seen
+            else timezone.now() - timedelta(seconds=300)
+        )
+        return ClusterNode.objects.create(
+            node_host=host,
+            role=ClusterNode.Role.INTERNAL,
+            is_active=active,
+            last_seen=last_seen,
+            visible_external=visible or [],
+        )
+
+    def create_external(self, host):
+        return ClusterNode.objects.create(
+            node_host=host,
+            role=ClusterNode.Role.EXTERNAL,
+        )
+
+    def statuses(self):
+        queryset = self.model_admin.get_queryset(self.request)
+        return {
+            obj.node_host: self.model_admin.availability_status(obj)
+            for obj in queryset
+        }
+
+    def test_external_status_when_no_live_internal_nodes(self):
+        external = self.create_external("external.example")
+        statuses = self.statuses()
+        self.assertEqual(
+            statuses[external.node_host],
+            "Не проверяется (внутренние узлы выключены)",
+        )
+
+    def test_external_status_available_to_all_internal_nodes(self):
+        self.create_internal(
+            "internal-one.example",
+            visible=["external.example", "external-two.example"],
+        )
+        self.create_internal(
+            "internal-two.example",
+            visible=["external.example"],
+        )
+        external = self.create_external("external.example")
+        statuses = self.statuses()
+        self.assertIn(
+            "Доступен (виден всем внутренним:",
+            statuses[external.node_host],
+        )
+
+    def test_external_status_partially_blocked(self):
+        self.create_internal(
+            "internal-one.example",
+            visible=["external.example"],
+        )
+        self.create_internal(
+            "internal-two.example",
+            visible=["other.example"],
+        )
+        external = self.create_external("external.example")
+        statuses = self.statuses()
+        self.assertEqual(
+            statuses[external.node_host],
+            "Частично заблокирован (виден 1/2)",
+        )
+
+    def test_external_status_blocked_for_internal_nodes(self):
+        self.create_internal(
+            "internal-one.example",
+            visible=["other.example"],
+        )
+        self.create_internal(
+            "internal-two.example",
+            visible=["other-two.example"],
+        )
+        external = self.create_external("external.example")
+        statuses = self.statuses()
+        self.assertEqual(
+            statuses[external.node_host],
+            "Заблокирован для внутренних (0/2)",
+        )
+
+    def test_internal_status_live_and_stale(self):
+        live = self.create_internal(
+            "live.example",
+            visible=["external-one.example", "external-two.example"],
+        )
+        stale = self.create_internal(
+            "stale.example",
+            active=True,
+            seen=False,
+        )
+        statuses = self.statuses()
+        self.assertEqual(
+            statuses[live.node_host],
+            "Активен, видит 2 внеш. узлов",
+        )
+        self.assertEqual(statuses[stale.node_host], "Выключен / нет отклика")
+
+
+@override_settings(
+    SECURE_SSL_REDIRECT=True,
+    SECURE_REDIRECT_EXEMPT=[r"^health/?$"],
+)
+class HealthEndpointTests(TestCase):
+    def test_health_returns_ok_json_without_redirect(self):
+        with patch.dict(os.environ, {"NODE_HOST": ""}):
+            response = self.client.get("/health/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {
+                "status": "ok",
+                "node_host": "",
+            },
         )
