@@ -52,10 +52,10 @@ Thumbs.db
 # === Медиафайлы и загрузки ===
 media/
 
-# === Бинарные файлы Go (docscanner) ===
-docscanner/docscanner
-docscanner/docscanner.exe
-docscanner/main.exe
+# === Бинарные файлы Go (doc-scanner) ===
+services/doc-scanner/doc-scanner
+services/doc-scanner/doc-scanner.exe
+services/doc-scanner/main.exe
 *.exe
 *.test
 *.out

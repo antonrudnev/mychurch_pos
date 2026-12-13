@@ -16,10 +16,10 @@ import (
 	"syscall"
 	"time"
 
-	"docscanner/internal/config"
-	"docscanner/internal/ocr"
-	"docscanner/internal/storage"
-	"docscanner/internal/syncer"
+	"doc-scanner/internal/config"
+	"doc-scanner/internal/ocr"
+	"doc-scanner/internal/storage"
+	"doc-scanner/internal/syncer"
 )
 
 const (
@@ -31,7 +31,7 @@ const (
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("docscanner stopped with an error", "error", err)
+		slog.Error("doc-scanner stopped with an error", "error", err)
 		os.Exit(1)
 	}
 }
@@ -43,7 +43,7 @@ func run() error {
 		return fmt.Errorf("load configuration: %w", err)
 	}
 	logger.Info(
-		"Starting docscanner",
+		"Starting doc-scanner",
 		"port", cfg.Port,
 		"download_dir", cfg.DownloadDir,
 		"docker", cfg.InDocker,

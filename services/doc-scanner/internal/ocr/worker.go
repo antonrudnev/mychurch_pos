@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"docscanner/internal/parsers"
-	"docscanner/internal/storage"
+	"doc-scanner/internal/parsers"
+	"doc-scanner/internal/storage"
 	"google.golang.org/genai"
 )
 

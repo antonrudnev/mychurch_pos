@@ -7,7 +7,7 @@ import (
 	"math"
 	"strings"
 
-	"docscanner/internal/storage"
+	"doc-scanner/internal/storage"
 
 	"google.golang.org/genai"
 )

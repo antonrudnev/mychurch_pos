@@ -54,7 +54,7 @@ mychurch_pos/
 │   ├── manage.py
 │   └── requirements.txt
 ├── services/
-│   └── docscanner/        # Go Dropbox synchronization microservice
+│   └── doc-scanner/       # Go Dropbox synchronization microservice
 ├── docker/
 │   ├── acme-dynu/         # SSL certificate container using DNS-01 challenge (Dynu API)
 │   └── default-cert/      # Initial self-signed certificate generator for nginx-proxy
@@ -94,10 +94,10 @@ Key environment variables in `.env`:
 | `DJANGO_SUPERUSER_USERNAME` | Yes | Initial admin username (created on first startup). |
 | `DJANGO_SUPERUSER_EMAIL` | Yes | Initial admin email address. |
 | `DJANGO_SUPERUSER_PASSWORD` | Yes | Initial admin password (existing passwords are not overwritten). |
-| `DROPBOX_APP_KEY` | Yes | Dropbox application key for `docscanner`. |
+| `DROPBOX_APP_KEY` | Yes | Dropbox application key for `doc-scanner`. |
 | `DROPBOX_APP_SECRET` | Yes | Dropbox application secret and webhook signature key. |
 | `DROPBOX_REFRESH_TOKEN` | Yes | Dropbox OAuth2 refresh token. |
-| `GEMINI_API_KEY` | No | Google Gemini API key used by `docscanner` to recognize reports. Without it, Dropbox synchronization continues and OCR is disabled. |
+| `GEMINI_API_KEY` | No | Google Gemini API key used by `doc-scanner` to recognize reports. Without it, Dropbox synchronization continues and OCR is disabled. |
 | `TIME_ZONE` | No | Server time zone (defaults to `Asia/Novokuznetsk`). |
 | `TEST_ENVIRONMENT` | No | `true` / `false` - displays a visible test environment indicator. |
 | `DYNU_CLIENT_ID` | No | Dynu API Client ID (enables the `dns-01` profile when paired with secret). |
@@ -136,7 +136,7 @@ On startup, the `web` container automatically runs:
    python web/scripts/data_upload.py
    python web/manage.py runserver
    ```
-   Run the Dropbox sync service separately with `cd services/docscanner && go run main.go`.
+   Run the Dropbox sync service separately with `cd services/doc-scanner && go run main.go`.
 
 ---
 

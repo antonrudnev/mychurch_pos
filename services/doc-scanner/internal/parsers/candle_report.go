@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"docscanner/internal/storage"
+	"doc-scanner/internal/storage"
 
 	"google.golang.org/genai"
 )

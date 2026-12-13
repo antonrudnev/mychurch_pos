@@ -54,7 +54,7 @@ mychurch_pos/
 │   ├── manage.py
 │   └── requirements.txt
 ├── services/
-│   └── docscanner/        # Go-сервис синхронизации Dropbox
+│   └── doc-scanner/       # Go-сервис синхронизации Dropbox
 ├── docker/
 │   ├── acme-dynu/         # Контейнер выпуска SSL-сертификатов по DNS-01 (Dynu API)
 │   └── default-cert/      # Генерация стартового самоподписанного сертификата для nginx-proxy
@@ -94,7 +94,7 @@ cp .env.example .env
 | `DJANGO_SUPERUSER_USERNAME` | Да | Логин начального администратора (создаётся при первом запуске). |
 | `DJANGO_SUPERUSER_EMAIL` | Да | Email начального администратора. |
 | `DJANGO_SUPERUSER_PASSWORD` | Да | Пароль начального администратора (существующий пароль не перезаписывается). |
-| `DROPBOX_APP_KEY` | Да | Ключ приложения Dropbox для `docscanner`. |
+| `DROPBOX_APP_KEY` | Да | Ключ приложения Dropbox для `doc-scanner`. |
 | `DROPBOX_APP_SECRET` | Да | Секрет приложения и ключ проверки подписи webhook. |
 | `DROPBOX_REFRESH_TOKEN` | Да | Токен обновления OAuth2 Dropbox. |
 | `GEMINI_API_KEY` | Нет | API-ключ Google Gemini для распознавания ведомостей. Без него синхронизация Dropbox продолжает работать, а OCR отключён. |
@@ -136,7 +136,7 @@ chmod +x start-compose.sh
    python web/scripts/data_upload.py
    python web/manage.py runserver
    ```
-   Go-сервис синхронизации запускается отдельно: `cd services/docscanner && go run main.go`.
+   Go-сервис синхронизации запускается отдельно: `cd services/doc-scanner && go run main.go`.
 
 ---
 

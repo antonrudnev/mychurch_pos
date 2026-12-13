@@ -21,8 +21,8 @@ import (
 	"golang.org/x/oauth2"
 	"golang.org/x/text/unicode/norm"
 
-	"docscanner/internal/config"
-	"docscanner/internal/storage"
+	"doc-scanner/internal/config"
+	"doc-scanner/internal/storage"
 )
 
 const (
@@ -444,7 +444,7 @@ func downloadToPath(
 	if err := os.MkdirAll(targetDir, 0o755); err != nil {
 		return 0, fmt.Errorf("create download directory for %q: %w", fileName, err)
 	}
-	tempFile, err := os.CreateTemp(targetDir, ".docscanner-*.tmp")
+	tempFile, err := os.CreateTemp(targetDir, ".doc-scanner-*.tmp")
 	if err != nil {
 		return 0, fmt.Errorf("create temporary file for %q: %w", fileName, err)
 	}

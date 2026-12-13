@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"docscanner/internal/config"
-	"docscanner/internal/storage"
-	"docscanner/internal/storage/testhelper"
+	"doc-scanner/internal/config"
+	"doc-scanner/internal/storage"
+	"doc-scanner/internal/storage/testhelper"
 	"github.com/dropbox/dropbox-sdk-go-unofficial/v6/dropbox/files"
 	"golang.org/x/text/unicode/norm"
 )

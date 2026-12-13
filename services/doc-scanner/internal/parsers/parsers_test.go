@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"docscanner/internal/storage"
+	"doc-scanner/internal/storage"
 )
 
 func TestProductReportParseMatchesNormalizedNameAndPrice(t *testing.T) {

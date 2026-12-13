@@ -100,12 +100,12 @@ func findServiceDir() (string, error) {
 	}
 
 	for dir := cwd; ; dir = filepath.Dir(dir) {
-		if filepath.Base(dir) == "docscanner" {
+		if filepath.Base(dir) == "doc-scanner" {
 			return filepath.Abs(dir)
 		}
 		for _, candidate := range []string{
-			filepath.Join(dir, "services", "docscanner"),
-			filepath.Join(dir, "docscanner"),
+			filepath.Join(dir, "services", "doc-scanner"),
+			filepath.Join(dir, "doc-scanner"),
 		} {
 			if info, statErr := os.Stat(candidate); statErr == nil && info.IsDir() {
 				return filepath.Abs(candidate)

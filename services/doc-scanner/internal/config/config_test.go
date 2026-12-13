@@ -8,19 +8,18 @@ import (
 
 func TestLoadDotEnvPrefersServiceEnvironmentFile(t *testing.T) {
 	root := t.TempDir()
-	serviceDir := filepath.Join(root, "services", "docscanner")
+	serviceDir := filepath.Join(root, "services", "doc-scanner")
 	if err := os.MkdirAll(serviceDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeEnvFile(t, filepath.Join(root, ".env"), "DOCSCANNER_TEST_VALUE=root\nROOT_ONLY_VALUE=root\n")
-	writeEnvFile(t, filepath.Join(serviceDir, ".env"), "DOCSCANNER_TEST_VALUE=service\n")
-
-	unsetEnv(t, "DOCSCANNER_TEST_VALUE")
+	writeEnvFile(t, filepath.Join(root, ".env"), "DOC_SCANNER_TEST_VALUE=root\nROOT_ONLY_VALUE=root\n")
+	writeEnvFile(t, filepath.Join(serviceDir, ".env"), "DOC_SCANNER_TEST_VALUE=service\n")
+	unsetEnv(t, "DOC_SCANNER_TEST_VALUE")
 	unsetEnv(t, "ROOT_ONLY_VALUE")
 	if err := loadDotEnv(serviceDir); err != nil {
 		t.Fatal(err)
 	}
-	if got := os.Getenv("DOCSCANNER_TEST_VALUE"); got != "service" {
+	if got := os.Getenv("DOC_SCANNER_TEST_VALUE"); got != "service" {
 		t.Fatalf("loaded value = %q, want service", got)
 	}
 	if got := os.Getenv("ROOT_ONLY_VALUE"); got != "root" {
@@ -30,17 +29,17 @@ func TestLoadDotEnvPrefersServiceEnvironmentFile(t *testing.T) {
 
 func TestLoadDotEnvFallsBackToRepositoryEnvironmentFile(t *testing.T) {
 	root := t.TempDir()
-	serviceDir := filepath.Join(root, "services", "docscanner")
+	serviceDir := filepath.Join(root, "services", "doc-scanner")
 	if err := os.MkdirAll(serviceDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeEnvFile(t, filepath.Join(root, ".env"), "DOCSCANNER_TEST_VALUE=root\n")
+	writeEnvFile(t, filepath.Join(root, ".env"), "DOC_SCANNER_TEST_VALUE=root\n")
 
-	unsetEnv(t, "DOCSCANNER_TEST_VALUE")
+	unsetEnv(t, "DOC_SCANNER_TEST_VALUE")
 	if err := loadDotEnv(serviceDir); err != nil {
 		t.Fatal(err)
 	}
-	if got := os.Getenv("DOCSCANNER_TEST_VALUE"); got != "root" {
+	if got := os.Getenv("DOC_SCANNER_TEST_VALUE"); got != "root" {
 		t.Fatalf("loaded value = %q, want root", got)
 	}
 }
@@ -66,7 +65,7 @@ func TestLoadUsesLocalDefaultsAndCreatesDownloadDirectory(t *testing.T) {
 	}
 
 	root := t.TempDir()
-	serviceDir := filepath.Join(root, "services", "docscanner")
+	serviceDir := filepath.Join(root, "services", "doc-scanner")
 	if err := os.MkdirAll(serviceDir, 0o755); err != nil {
 		t.Fatal(err)
 	}

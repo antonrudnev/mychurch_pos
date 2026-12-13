@@ -1,4 +1,4 @@
-module docscanner
+module doc-scanner
 
 go 1.27.4
 

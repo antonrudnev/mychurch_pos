@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"docscanner/internal/storage/testhelper"
+	"doc-scanner/internal/storage/testhelper"
 )
 
 func TestRecentIncomingDocumentsPrioritizesOCRQueueStatuses(t *testing.T) {

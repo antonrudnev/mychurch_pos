@@ -12,7 +12,7 @@ downloads/
 *.exe
 *.test
 *.out
-/docscanner
+/doc-scanner
 
 # Git and IDE metadata.
 .git/

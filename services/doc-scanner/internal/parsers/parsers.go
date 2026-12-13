@@ -11,7 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"docscanner/internal/storage"
+	"doc-scanner/internal/storage"
 	"google.golang.org/genai"
 )
 

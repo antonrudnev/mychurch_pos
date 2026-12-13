@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"docscanner/internal/parsers"
-	"docscanner/internal/storage"
-	"docscanner/internal/storage/testhelper"
+	"doc-scanner/internal/parsers"
+	"doc-scanner/internal/storage"
+	"doc-scanner/internal/storage/testhelper"
 	"google.golang.org/genai"
 )
 

@@ -8,7 +8,7 @@ RUN go mod download
 COPY main.go ./
 COPY internal ./internal
 RUN mkdir -p /out \
-    && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/docscanner .
+    && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/doc-scanner .
 
 FROM alpine:3.22
 
@@ -16,7 +16,7 @@ RUN apk add --no-cache ca-certificates tzdata \
     && mkdir -p /app/downloads
 
 WORKDIR /app
-COPY --from=builder /out/docscanner /usr/local/bin/docscanner
+COPY --from=builder /out/doc-scanner /usr/local/bin/doc-scanner
 
 ENV PORT=8080 \
     DB_PATH=/app/db_volume/db.sqlite3 \
@@ -24,4 +24,4 @@ ENV PORT=8080 \
 
 EXPOSE 8080
 
-ENTRYPOINT ["/usr/local/bin/docscanner"]
+ENTRYPOINT ["/usr/local/bin/doc-scanner"]
