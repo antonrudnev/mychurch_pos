@@ -245,6 +245,44 @@ USE_THOUSAND_SEPARATOR = True
 THOUSAND_SEPARATOR = ' '
 DECIMAL_SEPARATOR = ',' 
 
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'verbose': {
+            'format': '[{asctime}] {levelname} {name} ({pathname}:{lineno}): {message}',
+            'style': '{',
+        },
+    },
+    'handlers': {
+        'console_errors': {
+            'level': 'ERROR',
+            'class': 'logging.StreamHandler',
+            'stream': 'ext://sys.stderr',
+            'formatter': 'verbose',
+        },
+    },
+    'loggers': {
+        # Перехватывает все необработанные исключения и ответы 500 при DEBUG=False
+        'django.request': {
+            'handlers': ['console_errors'],
+            'level': 'ERROR',
+            'propagate': False,
+        },
+        # Страховка для ошибок безопасности (CSRF, DisallowedHost и т.д.)
+        'django.security': {
+            'handlers': ['console_errors'],
+            'level': 'ERROR',
+            'propagate': False,
+        },
+    },
+    # Ловит любые ручные logger.error() и logger.exception() в приложениях и библиотеках
+    'root': {
+        'handlers': ['console_errors'],
+        'level': 'ERROR',
+    },
+}
+
 AZBYKA_API_BASE_URL = os.getenv("AZBYKA_API_BASE_URL") or "https://azbyka.ru/days"
 AZBYKA_API_EMAIL = os.getenv("AZBYKA_API_EMAIL", "")
 AZBYKA_API_PASSWORD = os.getenv("AZBYKA_API_PASSWORD", "")

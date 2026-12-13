@@ -76,6 +76,11 @@ services:
       VIRTUAL_PATH: /
       HTTPS_METHOD: redirect
       LETSENCRYPT_HOST: ${DOMAIN:?Set DOMAIN in .env}
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
     command: >
       sh -c "python manage.py migrate &&
              python scripts/data_upload.py --skip &&

@@ -49,7 +49,7 @@ def _create_transaction(incoming_transaction, user):
 @transaction.atomic
 def create_transaction_for_incoming(incoming_transaction, user):
     locked_incoming = (
-        IncomingTransaction.objects.select_for_update()
+        IncomingTransaction.objects.select_for_update(of=('self',))
         .select_related('item', 'document')
         .get(pk=incoming_transaction.pk)
     )
@@ -59,7 +59,7 @@ def create_transaction_for_incoming(incoming_transaction, user):
 @transaction.atomic
 def create_transactions_for_matched_incoming(document, user):
     incoming_transactions = (
-        IncomingTransaction.objects.select_for_update()
+        IncomingTransaction.objects.select_for_update(of=('self',))
         .filter(
             document=document,
             is_deleted=False,
