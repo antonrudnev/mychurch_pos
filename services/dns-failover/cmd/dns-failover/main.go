@@ -66,7 +66,7 @@ func run() error {
 	debouncer := election.NewDebouncer(cfg.DebounceCount)
 	dynuClient := dynu.NewClient(cfg.DynuClientID, cfg.DynuClientSecret)
 	runCheck := func() {
-		if err := health.LocalSelfCheck(rootCtx, cfg.LocalHealthURL); err != nil {
+		if err := health.LocalSelfCheck(rootCtx, cfg.LocalHealthURL, cfg.NodeHost); err != nil {
 			logger.Error("Local self-check failed", "error", err)
 			debouncer.Reset()
 			return

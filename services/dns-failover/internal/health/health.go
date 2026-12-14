@@ -10,10 +10,14 @@ import (
 
 const selfCheckTimeout = 3 * time.Second
 
-func LocalSelfCheck(ctx context.Context, healthURL string) error {
+func LocalSelfCheck(ctx context.Context, healthURL string, hostHeader string) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, healthURL, nil)
 	if err != nil {
 		return fmt.Errorf("create local health request: %w", err)
+	}
+
+	if hostHeader != "" {
+		request.Host = hostHeader
 	}
 
 	client := &http.Client{Timeout: selfCheckTimeout}

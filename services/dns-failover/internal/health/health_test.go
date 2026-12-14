@@ -16,7 +16,7 @@ func TestLocalSelfCheckSuccess(t *testing.T) {
 	}))
 	defer server.Close()
 
-	if err := LocalSelfCheck(context.Background(), server.URL); err != nil {
+	if err := LocalSelfCheck(context.Background(), server.URL, ""); err != nil {
 		t.Fatalf("LocalSelfCheck returned error: %v", err)
 	}
 }
@@ -27,7 +27,7 @@ func TestLocalSelfCheckServiceUnavailable(t *testing.T) {
 	}))
 	defer server.Close()
 
-	if err := LocalSelfCheck(context.Background(), server.URL); err == nil {
+	if err := LocalSelfCheck(context.Background(), server.URL, ""); err == nil {
 		t.Fatal("LocalSelfCheck succeeded for HTTP 503")
 	}
 }
@@ -41,7 +41,7 @@ func TestLocalSelfCheckTimeout(t *testing.T) {
 	defer server.Close()
 
 	start := time.Now()
-	err := LocalSelfCheck(context.Background(), server.URL)
+	err := LocalSelfCheck(context.Background(), server.URL, "")
 	if err == nil {
 		t.Fatal("LocalSelfCheck succeeded after timeout")
 	}
