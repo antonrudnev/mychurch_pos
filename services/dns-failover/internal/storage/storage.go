@@ -151,6 +151,9 @@ func (r *Repository) GetClusterNodes(ctx context.Context) ([]ClusterNode, error)
 
 func (r *Repository) UpdateHeartbeatAndVisibility(ctx context.Context, nodeHost, role string, visibleExternal []string) error {
 	if role == "INTERNAL" {
+		if visibleExternal == nil {
+			visibleExternal = []string{}
+		}
 		visibleJSON, err := json.Marshal(visibleExternal)
 		if err != nil {
 			return fmt.Errorf("encode visible_external for cluster node %q: %w", nodeHost, err)
@@ -159,7 +162,7 @@ func (r *Repository) UpdateHeartbeatAndVisibility(ctx context.Context, nodeHost,
 			UPDATE integrations_clusternode
 			SET last_seen = NOW(), visible_external = $2::jsonb
 			WHERE node_host = $1
-		`, nodeHost, visibleJSON)
+		`, nodeHost, string(visibleJSON))
 		if err != nil {
 			return fmt.Errorf("update heartbeat and visibility for cluster node %q: %w", nodeHost, err)
 		}
@@ -265,7 +268,7 @@ func (r *Repository) SyncLastValidExternal(ctx context.Context) error {
 			INSERT INTO integrations_clusterstate (id, last_valid_external, updated_at)
 			VALUES (1, $1::jsonb, NOW())
 			ON CONFLICT (id) DO NOTHING
-		`, newJSON)
+		`, string(newJSON))
 		if err != nil {
 			return fmt.Errorf("create cluster state: %w", err)
 		}
@@ -282,7 +285,7 @@ func (r *Repository) SyncLastValidExternal(ctx context.Context) error {
 		UPDATE integrations_clusterstate
 		SET last_valid_external = $1::jsonb, updated_at = NOW()
 		WHERE id = 1
-	`, newJSON)
+	`, string(newJSON))
 	if err != nil {
 		return fmt.Errorf("update cluster state: %w", err)
 	}
