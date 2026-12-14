@@ -79,14 +79,16 @@ class ClusterNodeAdmin(admin.ModelAdmin):
         threshold = context["threshold"]
         live_internal_nodes = context["live_internal_nodes"]
 
-        if obj.role == ClusterNode.Role.INTERNAL:
-            if (
-                obj.is_active
-                and obj.last_seen is not None
-                and obj.last_seen >= threshold
-            ):
-                return f"Активен, видит {len(obj.visible_external or [])} внеш. узлов"
+        is_node_live = (
+            obj.is_active
+            and obj.last_seen is not None
+            and obj.last_seen >= threshold
+        )
+        if not is_node_live:
             return "Выключен / нет отклика"
+
+        if obj.role == ClusterNode.Role.INTERNAL:
+            return f"Активен, видит {len(obj.visible_external or [])} внеш. узлов"
 
         live_internal_count = len(live_internal_nodes)
         if live_internal_count == 0:
