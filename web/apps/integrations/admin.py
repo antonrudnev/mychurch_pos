@@ -36,6 +36,7 @@ class ClusterNodeAdmin(admin.ModelAdmin):
     )
     list_editable = ("weight", "is_active", "force_override")
     list_filter = ("role", "is_active", "force_override")
+    readonly_fields = ("node_host", "visible_external", "last_seen")
     search_fields = ("node_host",)
 
     def get_queryset(self, request):
@@ -106,10 +107,17 @@ class ClusterNodeAdmin(admin.ModelAdmin):
 
 @admin.register(ClusterState)
 class ClusterStateAdmin(admin.ModelAdmin):
-    readonly_fields = ("last_valid_external", "updated_at")
+    list_display = (
+        "last_valid_external",
+        "updated_at",
+    )
+    readonly_fields = ("id", "last_valid_external", "updated_at")
 
     def has_add_permission(self, request):
         return False
+
+    def has_delete_permission(self, request):
+            return False
 
 
 @admin.register(DnsSwitchLog)
