@@ -29,7 +29,7 @@ func TestUpdatePublicARecord(t *testing.T) {
 			_, _ = w.Write([]byte(`{"id":42,"name":"example.org"}`))
 		case "/dns/42/record":
 			if r.Method == http.MethodGet {
-				_, _ = w.Write([]byte(`[{"id":7,"nodeName":"","recordType":"A"}]`))
+				_, _ = w.Write([]byte(`{"statusCode":200,"dnsRecords":[{"id":7,"nodeName":"","recordType":"A"}]}`))
 				return
 			}
 		case "/dns/42/record/7":

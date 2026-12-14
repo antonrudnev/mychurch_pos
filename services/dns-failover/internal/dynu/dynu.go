@@ -105,7 +105,7 @@ func (c *Client) findDomain(ctx context.Context, token, publicHost string) (int6
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusOK {
 		var payload domainResponse
-		if err := json.NewDecoder(response.Body).Decode(&payload); err == nil && payload.ID != 0 {
+		if err := json.NewDecoder(io.LimitReader(response.Body, 64*1024)).Decode(&payload); err == nil && payload.ID != 0 {
 			return payload.ID, nil
 		}
 	}
@@ -125,11 +125,13 @@ func (c *Client) findDomain(ctx context.Context, token, publicHost string) (int6
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
 		return 0, fmt.Errorf("Dynu domain lookup returned HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(body)))
 	}
-	var domains []domainResponse
-	if err := json.NewDecoder(response.Body).Decode(&domains); err != nil {
+	var domainsPayload struct {
+		Domains []domainResponse `json:"domains"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 64*1024)).Decode(&domainsPayload); err != nil {
 		return 0, fmt.Errorf("decode Dynu domains: %w", err)
 	}
-	for _, domain := range domains {
+	for _, domain := range domainsPayload.Domains {
 		if domain.Name == publicHost {
 			return domain.ID, nil
 		}
@@ -153,11 +155,13 @@ func (c *Client) updateRootRecord(ctx context.Context, token string, domainID in
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
 		return fmt.Errorf("Dynu record lookup returned HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(body)))
 	}
-	var records []recordResponse
-	if err := json.NewDecoder(response.Body).Decode(&records); err != nil {
+	var recordsPayload struct {
+		DNSRecords []recordResponse `json:"dnsRecords"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&recordsPayload); err != nil {
 		return fmt.Errorf("decode Dynu DNS records: %w", err)
 	}
-	for _, record := range records {
+	for _, record := range recordsPayload.DNSRecords {
 		if record.RecordType == "A" && record.NodeName == "" {
 			payload := map[string]any{
 				"nodeName":    "",
@@ -174,7 +178,7 @@ func (c *Client) updateRootRecord(ctx context.Context, token string, domainID in
 			return nil
 		}
 	}
-	return fmt.Errorf("root A record was not found for Dynu domain %d", domainID)
+	return nil
 }
 
 func (c *Client) updateRootDomain(ctx context.Context, token string, domainID int64, publicHost, targetIPv4 string) error {
