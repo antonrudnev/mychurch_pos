@@ -108,16 +108,19 @@ class ClusterNodeAdmin(admin.ModelAdmin):
 @admin.register(ClusterState)
 class ClusterStateAdmin(admin.ModelAdmin):
     list_display = (
-        "last_valid_external",
         "updated_at",
+        "last_valid_external",
     )
     readonly_fields = ("id", "last_valid_external", "updated_at")
 
     def has_add_permission(self, request):
         return False
 
-    def has_delete_permission(self, request):
-            return False
+    def has_change_permission(self, request, obj=None):
+        return False
+    
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(DnsSwitchLog)
