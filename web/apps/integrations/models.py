@@ -49,8 +49,8 @@ class DocumentSyncState(models.Model):
     )
 
     class Meta:
-        verbose_name = "Dropbox синхронизация "
-        verbose_name_plural = "Dropbox синхронизация"
+        verbose_name = "Dropbox синхронизация"
+        verbose_name_plural = "Документы: Dropbox"
 
     def __str__(self) -> str:
         return f"{self.get_document_type_display()}: {self.folder_path}"
@@ -86,7 +86,7 @@ class OcrIntegrationState(models.Model):
 
     class Meta:
         verbose_name = "Gemini OCR интеграция"
-        verbose_name_plural = "Gemini OCR интеграция"
+        verbose_name_plural = "Документы: Gemini OCR"
 
     def __str__(self) -> str:
         return f"OCR ({self.provider})"
@@ -167,7 +167,7 @@ class IncomingDocument(models.Model):
     class Meta:
         ordering = ["-created_at"]
         verbose_name = "Входящий документ"
-        verbose_name_plural = "Входящие документы"
+        verbose_name_plural = "Документы: Входящие"
 
     def __str__(self) -> str:
         return (f"[{self.get_document_type_display()}] {self.original_name}")
@@ -214,7 +214,7 @@ class ClusterNode(models.Model):
 
     class Meta:
         verbose_name = "Узел кластера"
-        verbose_name_plural = "Узлы кластера"
+        verbose_name_plural = "Кластер: Узлы"
         ordering = ["-force_override", "-weight", "node_host"]
 
     def __str__(self):
@@ -250,7 +250,7 @@ class ClusterState(models.Model):
 
     class Meta:
         verbose_name = "Состояние кластера"
-        verbose_name_plural = "Состояние кластера"
+        verbose_name_plural = "Кластер: Состояние"
 
     def __str__(self):
         return f"Состояние кластера (id={self.pk})"
@@ -290,7 +290,7 @@ class DnsSwitchLog(models.Model):
 
     class Meta:
         verbose_name = "Журнал переключений DNS"
-        verbose_name_plural = "Журнал переключений DNS"
+        verbose_name_plural = "Кластер: Журнал"
         ordering = ["-created_at"]
 
     def __str__(self):

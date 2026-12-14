@@ -457,6 +457,32 @@ class ClusterNodeAdminAvailabilityTests(TestCase):
         self.model_admin = ClusterNodeAdmin(ClusterNode, AdminSite())
         self.request = RequestFactory().get("/admin/integrations/clusternode/")
 
+    def test_changelist_html_renders_current_availability_statuses(self):
+        self.create_internal(
+            "internal.example",
+            visible=["external.example"],
+        )
+        self.create_external("external.example")
+        self.create_internal("stale.example", seen=False)
+        user = get_user_model().objects.create_superuser(
+            username="cluster-admin",
+            email="cluster@example.com",
+            password="test-password",
+        )
+        self.client.force_login(user)
+
+        response = self.client.get(
+            reverse("admin:integrations_clusternode_changelist")
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Активен, видит 1 внеш. узлов")
+        self.assertContains(
+            response,
+            "Доступен (виден всем внутренним: 1/1)",
+        )
+        self.assertContains(response, "Выключен / нет отклика")
+
     def create_internal(self, host, *, active=True, seen=True, visible=None):
         last_seen = (
             timezone.now() - timedelta(seconds=60)
@@ -483,6 +509,55 @@ class ClusterNodeAdminAvailabilityTests(TestCase):
             obj.node_host: self.model_admin.availability_status(obj)
             for obj in queryset
         }
+
+    def test_statuses_render_after_queryset_is_recloned(self):
+        live = self.create_internal(
+            "live.example",
+            visible=["external.example"],
+        )
+        external = self.create_external("external.example")
+        stale = self.create_internal("stale.example", seen=False)
+
+        original_queryset = self.model_admin.get_queryset(self.request)
+        recloned_queryset = original_queryset.filter(
+            pk__in=[live.pk, external.pk, stale.pk]
+        ).order_by("node_host")
+
+        statuses = {
+            obj.node_host: self.model_admin.availability_status(obj)
+            for obj in recloned_queryset
+        }
+        self.assertEqual(
+            statuses["live.example"],
+            "Активен, видит 1 внеш. узлов",
+        )
+        self.assertEqual(
+            statuses["external.example"],
+            "Доступен (виден всем внутренним: 1/1)",
+        )
+        self.assertEqual(statuses["stale.example"], "Выключен / нет отклика")
+        self.assertFalse(hasattr(recloned_queryset.first(), "_availability_status"))
+
+    def test_rendering_multiple_nodes_executes_one_live_node_query(self):
+        self.create_internal(
+            "internal-one.example",
+            visible=["external-one.example", "external-two.example"],
+        )
+        self.create_internal(
+            "internal-two.example",
+            visible=["external-two.example"],
+        )
+        self.create_external("external-one.example")
+        self.create_external("external-two.example")
+
+        with self.assertNumQueries(2):
+            queryset = self.model_admin.get_queryset(self.request)
+            statuses = {
+                obj.node_host: self.model_admin.availability_status(obj)
+                for obj in queryset
+            }
+
+        self.assertEqual(len(statuses), 4)
 
     def test_external_status_when_no_live_internal_nodes(self):
         external = self.create_external("external.example")

@@ -24,7 +24,7 @@ class Migration(migrations.Migration):
             ],
             options={
                 'verbose_name': 'Узел кластера',
-                'verbose_name_plural': 'Узлы кластера',
+                'verbose_name_plural': 'Кластер: Узлы',
                 'ordering': ['-force_override', '-weight', 'node_host'],
             },
         ),
@@ -37,7 +37,7 @@ class Migration(migrations.Migration):
             ],
             options={
                 'verbose_name': 'Состояние кластера',
-                'verbose_name_plural': 'Состояние кластера',
+                'verbose_name_plural': 'Кластер: Состояние',
             },
         ),
         migrations.CreateModel(
@@ -52,7 +52,7 @@ class Migration(migrations.Migration):
             ],
             options={
                 'verbose_name': 'Журнал переключений DNS',
-                'verbose_name_plural': 'Журнал переключений DNS',
+                'verbose_name_plural': 'Кластер: Журнал',
                 'ordering': ['-created_at'],
             },
         ),

@@ -1,4 +1,5 @@
 import json
+from contextvars import ContextVar
 from datetime import timedelta
 
 from django.contrib import admin
@@ -23,6 +24,9 @@ from .services.document_transfer import (
 )
 
 
+_availability_context = ContextVar("cluster_node_availability_context", default=None)
+
+
 @admin.register(ClusterNode)
 class ClusterNodeAdmin(admin.ModelAdmin):
     list_display = (
@@ -41,65 +45,69 @@ class ClusterNodeAdmin(admin.ModelAdmin):
 
     def get_queryset(self, request):
         queryset = super().get_queryset(request)
-        threshold = timezone.now() - timedelta(seconds=180)
-
-        live_internal_nodes = list(
-            self.model.objects
-            .filter(
-                role=ClusterNode.Role.INTERNAL,
-                is_active=True,
-                last_seen__gte=threshold,
+        cache = getattr(request, "_live_internal_nodes", None)
+        threshold_cache = getattr(request, "_availability_threshold", None)
+        if cache is None:
+            threshold = timezone.now() - timedelta(seconds=180)
+            cache = list(
+                self.model.objects
+                .filter(
+                    role=ClusterNode.Role.INTERNAL,
+                    is_active=True,
+                    last_seen__gte=threshold,
+                )
+                .only("node_host", "visible_external")
             )
-            .only("node_host", "visible_external")
-        )
-        live_internal_count = len(live_internal_nodes)
+            request._live_internal_nodes = cache
+            request._availability_threshold = threshold
+        else:
+            threshold = threshold_cache
 
-        for obj in queryset:
-            if obj.role == ClusterNode.Role.INTERNAL:
-                if (
-                    obj.is_active
-                    and obj.last_seen is not None
-                    and obj.last_seen >= threshold
-                ):
-                    obj._availability_status = (
-                        f"Активен, видит {len(obj.visible_external or [])} внеш. узлов"
-                    )
-                else:
-                    obj._availability_status = "Выключен / нет отклика"
-                continue
-
-            if live_internal_count == 0:
-                obj._availability_status = (
-                    "Не проверяется (внутренние узлы выключены)"
-                )
-                continue
-
-            visible_count = sum(
-                1
-                for internal_node in live_internal_nodes
-                if obj.node_host in (internal_node.visible_external or [])
-            )
-            if visible_count == live_internal_count:
-                obj._availability_status = (
-                    f"Доступен (виден всем внутренним: "
-                    f"{visible_count}/{live_internal_count})"
-                )
-            elif visible_count > 0:
-                obj._availability_status = (
-                    f"Частично заблокирован (виден "
-                    f"{visible_count}/{live_internal_count})"
-                )
-            else:
-                obj._availability_status = (
-                    f"Заблокирован для внутренних "
-                    f"(0/{live_internal_count})"
-                )
+        _availability_context.set({
+            "live_internal_nodes": request._live_internal_nodes,
+            "threshold": threshold,
+        })
 
         return queryset
 
     @admin.display(description="Статус доступности")
     def availability_status(self, obj):
-        return getattr(obj, "_availability_status", "Не проверяется")
+        context = _availability_context.get()
+        if context is None:
+            return "Не проверяется"
+
+        threshold = context["threshold"]
+        live_internal_nodes = context["live_internal_nodes"]
+
+        if obj.role == ClusterNode.Role.INTERNAL:
+            if (
+                obj.is_active
+                and obj.last_seen is not None
+                and obj.last_seen >= threshold
+            ):
+                return f"Активен, видит {len(obj.visible_external or [])} внеш. узлов"
+            return "Выключен / нет отклика"
+
+        live_internal_count = len(live_internal_nodes)
+        if live_internal_count == 0:
+            return "Не проверяется (внутренние узлы выключены)"
+
+        visible_count = sum(
+            1
+            for internal_node in live_internal_nodes
+            if obj.node_host in (internal_node.visible_external or [])
+        )
+        if visible_count == live_internal_count:
+            return (
+                f"Доступен (виден всем внутренним: "
+                f"{visible_count}/{live_internal_count})"
+            )
+        if visible_count > 0:
+            return (
+                f"Частично заблокирован "
+                f"(виден {visible_count}/{live_internal_count})"
+            )
+        return f"Заблокирован для внутренних (0/{live_internal_count})"
 
     def has_add_permission(self, request):
         return False

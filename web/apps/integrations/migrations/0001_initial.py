@@ -23,8 +23,8 @@ class Migration(migrations.Migration):
                 ('last_error', models.TextField(blank=True, default='', help_text='Описание последней ошибки синхронизации, если она возникла.', verbose_name='Последняя ошибка синхронизации')),
             ],
             options={
-                'verbose_name': 'Dropbox синхронизация ',
-                'verbose_name_plural': 'Dropbox синхронизация',
+                'verbose_name': 'Dropbox синхронизация',
+                'verbose_name_plural': 'Документы: Dropbox',
             },
         ),
         migrations.CreateModel(
@@ -44,7 +44,7 @@ class Migration(migrations.Migration):
             ],
             options={
                 'verbose_name': 'Входящий документ',
-                'verbose_name_plural': 'Входящие документы',
+                'verbose_name_plural': 'Документы: Входящие',
                 'ordering': ['-created_at'],
             },
         ),
@@ -59,7 +59,7 @@ class Migration(migrations.Migration):
             ],
             options={
                 'verbose_name': 'Gemini OCR интеграция',
-                'verbose_name_plural': 'Gemini OCR интеграция',
+                'verbose_name_plural': 'Документы: Gemini OCR',
             },
         ),
     ]
