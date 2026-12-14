@@ -100,13 +100,16 @@ class ClusterNodeAdmin(admin.ModelAdmin):
     def availability_status(self, obj):
         return getattr(obj, "_availability_status", "Не проверяется")
 
+    def has_add_permission(self, request):
+        return False
+
 
 @admin.register(ClusterState)
 class ClusterStateAdmin(admin.ModelAdmin):
     readonly_fields = ("last_valid_external", "updated_at")
 
     def has_add_permission(self, request):
-        return not ClusterState.objects.filter(pk=1).exists()
+        return False
 
 
 @admin.register(DnsSwitchLog)

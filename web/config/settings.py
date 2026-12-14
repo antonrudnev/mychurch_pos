@@ -114,6 +114,9 @@ CACHALOT_UNCACHABLE_TABLES = frozenset({
     'django_migrations',
     'integrations_documentsyncstate',
     'integrations_ocrintegrationstate',
+    'integrations_clusternode',
+    'integrations_clusterstate',
+    'integrations_dnsswitchlog',
 })
 
 MIDDLEWARE = [
