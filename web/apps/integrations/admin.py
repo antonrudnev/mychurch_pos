@@ -39,9 +39,7 @@ class ClusterNodeAdmin(admin.ModelAdmin):
         "last_seen",
     )
     list_editable = ("weight", "is_active", "force_override")
-    list_filter = ("role", "is_active", "force_override")
     readonly_fields = ("node_host", "visible_external", "last_seen")
-    search_fields = ("node_host",)
 
     def get_queryset(self, request):
         queryset = super().get_queryset(request)
@@ -142,7 +140,7 @@ class DnsSwitchLogAdmin(admin.ModelAdmin):
         "resolved_ip",
         "reason",
     )
-    list_filter = ("reason", "target_host")
+    list_filter = ("reason", "initiator_host", "target_host", "created_at")
     list_display = (
         "created_at",
         "initiator_host",
@@ -154,6 +152,9 @@ class DnsSwitchLogAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return False
+
+    def has_change_permission(self, request, obj=None):
+            return False
 
     def has_delete_permission(self, request, obj=None):
         return False
@@ -221,7 +222,7 @@ class IncomingDocumentAdmin(admin.ModelAdmin):
         "error_message",
         "created_at",
     )
-    list_filter = ("status", "document_type")
+    list_filter = ("status", "document_type", "created_at")
 
     def get_readonly_fields(self, request, obj=None):
         return [field.name for field in self.model._meta.fields if field.name != "id"]
@@ -245,9 +246,6 @@ class IncomingDocumentAdmin(admin.ModelAdmin):
             f'attachment; filename="ocr_docs_{timestamp}.json"'
         )
         return response
-
-    def has_add_permission(self, request):
-        return True
 
     def add_view(self, request, form_url="", extra_context=None):
         if not self.has_add_permission(request):
@@ -294,6 +292,9 @@ class IncomingDocumentAdmin(admin.ModelAdmin):
             "admin/integrations/incomingdocument/import_json.html",
             context,
         )
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
     def has_delete_permission(self, request, obj=None):
         return False
