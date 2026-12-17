@@ -39,9 +39,10 @@ type domainResponse struct {
 }
 
 type recordResponse struct {
-	ID         int64  `json:"id"`
-	NodeName   string `json:"nodeName"`
-	RecordType string `json:"recordType"`
+	ID          int64  `json:"id"`
+	NodeName    string `json:"nodeName"`
+	RecordType  string `json:"recordType"`
+	IPv4Address string `json:"ipv4Address"`
 }
 
 func (c *Client) UpdatePublicARecord(ctx context.Context, publicHost string, targetIPv4 string) error {
@@ -81,7 +82,7 @@ func (c *Client) getToken(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("Dynu OAuth token returned HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(body)))
 	}
 	var payload tokenResponse
-	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
+	if err := json.NewDecoder(io.LimitReader(response.Body, 64*1024)).Decode(&payload); err != nil {
 		return "", fmt.Errorf("decode Dynu OAuth token: %w", err)
 	}
 	if payload.AccessToken == "" {
@@ -158,11 +159,14 @@ func (c *Client) updateRootRecord(ctx context.Context, token string, domainID in
 	var recordsPayload struct {
 		DNSRecords []recordResponse `json:"dnsRecords"`
 	}
-	if err := json.NewDecoder(response.Body).Decode(&recordsPayload); err != nil {
+	if err := json.NewDecoder(io.LimitReader(response.Body, 64*1024)).Decode(&recordsPayload); err != nil {
 		return fmt.Errorf("decode Dynu DNS records: %w", err)
 	}
 	for _, record := range recordsPayload.DNSRecords {
 		if record.RecordType == "A" && record.NodeName == "" {
+			if record.IPv4Address != "" && record.IPv4Address == targetIPv4 {
+				return nil
+			}
 			payload := map[string]any{
 				"nodeName":    "",
 				"recordType":  "A",

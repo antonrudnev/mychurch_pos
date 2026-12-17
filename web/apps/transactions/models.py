@@ -78,6 +78,16 @@ class Transaction(models.Model):
         verbose_name = "Транзакция"
         verbose_name_plural = "Список транзакций"
         ordering = ('-created_at',)
+        indexes = [
+            models.Index(
+                fields=["is_deleted", "-created_at"],
+                name="tx_del_created_idx",
+            ),
+            models.Index(
+                fields=["is_deleted", "is_verified", "-created_at"],
+                name="tx_del_verif_created_idx",
+            ),
+        ]
 
         permissions = [
             ("view_all_transactions", f"Can view {verbose_name} of all users"),
@@ -192,6 +202,12 @@ class IncomingTransaction(models.Model):
         verbose_name = "Входящая запись"
         verbose_name_plural = "Входящие записи"
         ordering = ("document", "row_number")
+        indexes = [
+            models.Index(
+                fields=["is_deleted", "transaction"],
+                name="inc_tx_del_tx_idx",
+            ),
+        ]
 
     @property
     def total_cost(self):

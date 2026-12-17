@@ -42,6 +42,7 @@ class Report(models.Model):
     )
     created_at = models.DateTimeField(
         auto_now_add=True, 
+        db_index=True,
         verbose_name="Дата и время создания"
     )
     dump = models.TextField(

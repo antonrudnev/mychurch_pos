@@ -62,3 +62,37 @@ func TestUpdatePublicARecord(t *testing.T) {
 		t.Fatalf("domain update = %#v", domainUpdate)
 	}
 }
+
+func TestUpdatePublicARecordSkipsUnchangedRootRecord(t *testing.T) {
+	recordPostCount := 0
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/oauth2/token":
+			_, _ = w.Write([]byte(`{"access_token":"test-token"}`))
+		case "/dns/getroot/example.org":
+			_, _ = w.Write([]byte(`{"id":42,"name":"example.org"}`))
+		case "/dns/42/record":
+			_, _ = w.Write([]byte(`{"statusCode":200,"dnsRecords":[{"id":7,"nodeName":"","recordType":"A","ipv4Address":"203.0.113.10"}]}`))
+		case "/dns/42/record/7":
+			recordPostCount++
+			w.WriteHeader(http.StatusOK)
+		case "/dns/42":
+			w.WriteHeader(http.StatusOK)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client := NewClient("client-id", "client-secret")
+	client.BaseURL = server.URL
+	client.HTTPClient = server.Client()
+	if err := client.UpdatePublicARecord(context.Background(), "example.org", "203.0.113.10"); err != nil {
+		t.Fatal(err)
+	}
+
+	if recordPostCount != 0 {
+		t.Fatalf("root record POST count = %d, want 0", recordPostCount)
+	}
+}

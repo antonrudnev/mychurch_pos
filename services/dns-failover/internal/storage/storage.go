@@ -50,6 +50,10 @@ type DynuUpdater interface {
 	UpdatePublicARecord(ctx context.Context, publicHost string, targetIPv4 string) error
 }
 
+type queryRower interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
 type SwitchOutcome struct {
 	Updated  bool
 	Reason   string
@@ -283,7 +287,7 @@ func (r *Repository) SyncLastValidExternal(ctx context.Context) error {
 	}
 	_, err = r.pool.Exec(ctx, `
 		UPDATE integrations_clusterstate
-		SET last_valid_external = $1::jsonb, updated_at = NOW()
+		SET last_valid_external = $1::jsonb
 		WHERE id = 1
 	`, string(newJSON))
 	if err != nil {
@@ -300,6 +304,36 @@ func DetermineSwitchReason(forceOverride bool, lastTargetHost, winnerHost string
 		return "DYNAMIC_IP_CHANGED"
 	}
 	return "AUTO_SWITCH"
+}
+
+func resolveCurrentState(
+	ctx context.Context,
+	q queryRower,
+	resolver IPv4Resolver,
+	publicHost string,
+	winnerHost string,
+	isForceOverride bool,
+) (string, string, error) {
+	var lastTargetHost string
+	var lastResolvedIP string
+	err := q.QueryRow(ctx, `
+		SELECT target_host, host(resolved_ip)
+		FROM integrations_dnsswitchlog
+		ORDER BY created_at DESC, id DESC
+		LIMIT 1
+	`).Scan(&lastTargetHost, &lastResolvedIP)
+	if err == nil {
+		return lastResolvedIP, DetermineSwitchReason(isForceOverride, lastTargetHost, winnerHost), nil
+	}
+	if err != pgx.ErrNoRows {
+		return "", "", fmt.Errorf("load latest DNS switch: %w", err)
+	}
+
+	currentIP, err := resolver.ResolveIPv4(ctx, publicHost)
+	if err != nil {
+		return "", "", fmt.Errorf("resolve public host %q: %w", publicHost, err)
+	}
+	return currentIP, DetermineSwitchReason(isForceOverride, "", winnerHost), nil
 }
 
 func (r *Repository) ExecuteFailoverSwitch(
@@ -319,27 +353,33 @@ func (r *Repository) ExecuteFailoverSwitch(
 	if err != nil {
 		return outcome, fmt.Errorf("resolve winner %q: %w", result.Winner.NodeHost, err)
 	}
-	currentDNSIP, err := resolver.ResolveIPv4(ctx, publicHost)
+	lastResolvedIP, reason, err := resolveCurrentState(
+		ctx,
+		r.pool,
+		resolver,
+		publicHost,
+		result.Winner.NodeHost,
+		result.IsForceOverride,
+	)
 	if err != nil {
-		return outcome, fmt.Errorf("resolve public host %q: %w", publicHost, err)
+		return outcome, err
 	}
-	if targetIP == currentDNSIP {
+	if targetIP == lastResolvedIP {
 		return outcome, nil
 	}
-	outcome.TargetIP = targetIP
-
-	tx, err := r.pool.Begin(ctx)
+	tx1, err := r.pool.Begin(ctx)
 	if err != nil {
-		return outcome, fmt.Errorf("begin failover switch transaction: %w", err)
+		return outcome, fmt.Errorf("begin failover switch capture transaction: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer tx1.Rollback(ctx)
 
-	var stateID int64
-	err = tx.QueryRow(ctx, `
-		SELECT id FROM integrations_clusterstate
+	var recentlyCaptured bool
+	err = tx1.QueryRow(ctx, `
+		SELECT (updated_at > NOW() - INTERVAL '45 seconds')
+		FROM integrations_clusterstate
 		WHERE id = 1
 		FOR UPDATE SKIP LOCKED
-	`).Scan(&stateID)
+	`).Scan(&recentlyCaptured)
 	if err == pgx.ErrNoRows {
 		outcome.Skipped = true
 		return outcome, nil
@@ -348,53 +388,51 @@ func (r *Repository) ExecuteFailoverSwitch(
 		return outcome, fmt.Errorf("lock cluster state: %w", err)
 	}
 
-	targetIP, err = resolver.ResolveIPv4(ctx, result.Winner.NodeHost)
+	currentIP, reason, err := resolveCurrentState(
+		ctx,
+		tx1,
+		resolver,
+		publicHost,
+		result.Winner.NodeHost,
+		result.IsForceOverride,
+	)
 	if err != nil {
-		return outcome, fmt.Errorf("resolve winner after lock %q: %w", result.Winner.NodeHost, err)
+		return outcome, err
 	}
-	currentDNSIP, err = resolver.ResolveIPv4(ctx, publicHost)
-	if err != nil {
-		return outcome, fmt.Errorf("resolve public host after lock %q: %w", publicHost, err)
-	}
-	if targetIP == currentDNSIP {
-		if err := tx.Commit(ctx); err != nil {
+	if targetIP == currentIP {
+		if err := tx1.Commit(ctx); err != nil {
 			return outcome, fmt.Errorf("commit unchanged failover switch: %w", err)
 		}
 		return outcome, nil
 	}
-	outcome.TargetIP = targetIP
 
-	reason := "AUTO_SWITCH"
-	if result.IsForceOverride {
-		reason = DetermineSwitchReason(true, "", result.Winner.NodeHost)
-	} else {
-		var lastTargetHost string
-		err = tx.QueryRow(ctx, `
-			SELECT target_host
-			FROM integrations_dnsswitchlog
-			ORDER BY created_at DESC
-			LIMIT 1
-		`).Scan(&lastTargetHost)
-		if err != nil && err != pgx.ErrNoRows {
-			return outcome, fmt.Errorf("load last DNS switch: %w", err)
-		}
-		reason = DetermineSwitchReason(false, lastTargetHost, result.Winner.NodeHost)
+	if currentIP == lastResolvedIP && recentlyCaptured {
+		outcome.Skipped = true
+		return outcome, nil
+	}
+
+	_, err = tx1.Exec(ctx, `
+		UPDATE integrations_clusterstate SET updated_at = NOW() WHERE id = 1
+	`)
+	if err != nil {
+		return outcome, fmt.Errorf("mark failover switch capture: %w", err)
+	}
+	if err := tx1.Commit(ctx); err != nil {
+		return outcome, fmt.Errorf("commit failover switch capture: %w", err)
 	}
 
 	if err := dynuClient.UpdatePublicARecord(ctx, publicHost, targetIP); err != nil {
 		return outcome, fmt.Errorf("update Dynu public A record: %w", err)
 	}
-	_, err = tx.Exec(ctx, `
+	_, err = r.pool.Exec(ctx, `
 		INSERT INTO integrations_dnsswitchlog (created_at, initiator_host, target_host, resolved_ip, reason)
 		VALUES (NOW(), $1, $2, $3::inet, $4)
 	`, initiatorHost, result.Winner.NodeHost, targetIP, reason)
 	if err != nil {
 		return outcome, fmt.Errorf("insert DNS switch audit: %w", err)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return outcome, fmt.Errorf("commit failover switch: %w", err)
-	}
 	outcome.Updated = true
 	outcome.Reason = reason
+	outcome.TargetIP = targetIP
 	return outcome, nil
 }

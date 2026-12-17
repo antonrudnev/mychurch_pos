@@ -160,6 +160,7 @@ class IncomingDocument(models.Model):
     )
     created_at = models.DateTimeField(
         auto_now_add=True,
+        db_index=True,
         verbose_name="Дата создания",
         help_text="Дата и время создания записи в UTC.",
     )
@@ -292,6 +293,12 @@ class DnsSwitchLog(models.Model):
         verbose_name = "Журнал переключений DNS"
         verbose_name_plural = "Кластер: Журнал"
         ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["-created_at", "-id"],
+                name="dns_log_created_id_idx",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.initiator_host} -> {self.target_host}"
