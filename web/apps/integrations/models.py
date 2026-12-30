@@ -125,6 +125,7 @@ class IncomingDocument(models.Model):
     )
     original_name = models.CharField(
         max_length=255,
+        db_index=True,
         verbose_name="Исходное имя файла",
         help_text="Исходное имя документа в Dropbox.",
     )
@@ -169,6 +170,12 @@ class IncomingDocument(models.Model):
         ordering = ["-created_at"]
         verbose_name = "Входящий документ"
         verbose_name_plural = "Документы: Входящие"
+        indexes = [
+            models.Index(
+                fields=["status", "-created_at"],
+                name="incoming_doc_status_cr_idx",
+            ),
+        ]
 
     def __str__(self) -> str:
         return (f"[{self.get_document_type_display()}] {self.original_name}")

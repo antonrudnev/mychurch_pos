@@ -94,6 +94,16 @@ class Item(models.Model):
         verbose_name = "Позиция реестра"
         verbose_name_plural = "Реестр товаров и услуг"
         ordering = ('item_type__name', 'order_number', 'name')
+        indexes = [
+            models.Index(
+                fields=["item_type", "is_active"],
+                name="item_type_active_idx",
+            ),
+            models.Index(
+                fields=["item_type", "order_number", "name"],
+                name="item_type_order_name_idx",
+            ),
+        ]
 
         permissions = [
             ("change_item_price", f"Can change {verbose_name} price"),

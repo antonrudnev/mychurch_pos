@@ -80,6 +80,10 @@ class Transaction(models.Model):
         ordering = ('-created_at',)
         indexes = [
             models.Index(
+                fields=["cashier", "is_deleted", "-created_at"],
+                name="tx_cashier_del_created_idx",
+            ),
+            models.Index(
                 fields=["is_deleted", "-created_at"],
                 name="tx_del_created_idx",
             ),
@@ -203,6 +207,14 @@ class IncomingTransaction(models.Model):
         verbose_name_plural = "Входящие записи"
         ordering = ("document", "row_number")
         indexes = [
+            models.Index(
+                fields=["document", "is_deleted", "transaction"],
+                name="inc_doc_del_tx_idx",
+            ),
+            models.Index(
+                fields=["document", "row_number"],
+                name="inc_doc_row_idx",
+            ),
             models.Index(
                 fields=["is_deleted", "transaction"],
                 name="inc_tx_del_tx_idx",
