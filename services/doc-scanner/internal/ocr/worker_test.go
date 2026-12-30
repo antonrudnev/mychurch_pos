@@ -232,9 +232,11 @@ func newOCRTestWorker(
 	if _, err := database.Exec(`
 		INSERT INTO integrations_incomingdocument (
 			id, document_type, dropbox_file_id, content_hash, original_name,
-			dropbox_path, local_file, file_size, status, created_at
+			dropbox_path, local_file, file_size, status, ocr_claim_owner,
+			ocr_claim_until, created_at
 		) VALUES (7, 'product_report', 'id:ocr-test', 'hash', 'report.pdf',
-			'/report.pdf', ?, ?, 'processing', '2026-12-07')
+			'/report.pdf', ?, ?, 'processing', 'test-owner',
+			'2099-12-30 00:00:00', '2026-12-07')
 	`, localFile, len(fileContents)); err != nil {
 		t.Fatal(err)
 	}
@@ -280,6 +282,7 @@ func newOCRTestWorker(
 			ID:           7,
 			DocumentType: "product_report",
 			LocalFile:    filepath.ToSlash(filepath.Join("dropbox", "product_report", localName+extension)),
+			Owner:        "test-owner",
 		}
 }
 
@@ -324,10 +327,12 @@ func TestMissingLocalDocumentIsRequeuedWithShortBackoff(t *testing.T) {
 	testhelper.SetupTestSchema(t, database)
 	_, err = database.Exec(`
 		INSERT INTO integrations_incomingdocument (
-			id, document_type, dropbox_file_id, original_name, dropbox_path, local_file, status, created_at
+			id, document_type, dropbox_file_id, original_name, dropbox_path, local_file, status,
+			ocr_claim_owner, ocr_claim_until, created_at
 		) VALUES (
 			7, 'product_report', 'id:missing', 'not-downloaded.pdf', '/not-downloaded.pdf',
-			'dropbox/product_report/not-downloaded.pdf', 'processing', '2026-12-07'
+			'dropbox/product_report/not-downloaded.pdf', 'processing', 'test-owner',
+			'2099-12-30 00:00:00', '2026-12-07'
 		);
 	`)
 	if err != nil {
@@ -357,6 +362,7 @@ func TestMissingLocalDocumentIsRequeuedWithShortBackoff(t *testing.T) {
 		ID:           7,
 		DocumentType: "product_report",
 		LocalFile:    "dropbox/product_report/not-downloaded.pdf",
+		Owner:        "test-owner",
 	}
 	err = worker.process(ctx, document)
 	if err == nil {

@@ -49,6 +49,7 @@ func TestMarkDocumentErrorByDropboxIDPreservesRecognizedDocuments(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	defer repository.Close()
 	testhelper.SetupTestSchema(t, repository.db)
 
@@ -86,8 +87,73 @@ func TestMarkDocumentErrorByDropboxIDPreservesRecognizedDocuments(t *testing.T) 
 		}
 		rows[dropboxID] = status
 	}
-	if rows["id:downloaded"] != "error" || rows["id:processing"] != "error" || rows["id:processed"] != "processed" {
+	if rows["id:downloaded"] != "error" || rows["id:processing"] != "processing" || rows["id:processed"] != "processed" {
 		t.Fatalf("document statuses = %#v", rows)
+	}
+}
+
+func TestExpiredOCRLeaseCanBeClaimedByNewOwner(t *testing.T) {
+	ctx := context.Background()
+	repository, err := Open(ctx, "", filepath.Join(t.TempDir(), "lease.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+	testhelper.SetupTestSchema(t, repository.db)
+	_, err = repository.db.Exec(`
+		INSERT INTO integrations_incomingdocument
+			(id, document_type, dropbox_file_id, original_name, dropbox_path, local_file,
+				status, ocr_claim_owner, ocr_claim_until, created_at)
+		VALUES
+			(1, 'product_report', 'id:expired', 'expired.pdf', '/expired.pdf', 'expired.pdf',
+				'processing', 'old-owner', '2000-01-01 00:00:00', '2026-01-01'),
+			(2, 'product_report', 'id:live', 'live.pdf', '/live.pdf', 'live.pdf',
+				'processing', 'live-owner', '2099-01-01 00:00:00', '2026-01-02'),
+			(3, 'product_report', 'id:downloaded', 'downloaded.pdf', '/downloaded.pdf',
+				'downloaded.pdf', 'downloaded', NULL, NULL, '2026-01-03');
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expired, err := repository.ClaimNextOCRDocument(ctx, "new-owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if expired == nil || expired.ID != 1 || expired.Owner != "new-owner" {
+		t.Fatalf("expired lease claim = %#v", expired)
+	}
+	downloaded, err := repository.ClaimNextOCRDocument(ctx, "next-owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if downloaded == nil || downloaded.ID != 3 || downloaded.Owner != "next-owner" {
+		t.Fatalf("downloaded claim = %#v", downloaded)
+	}
+	if renewed, err := repository.RenewOCRLease(ctx, 1, "old-owner"); err != nil {
+		t.Fatal(err)
+	} else if renewed {
+		t.Fatal("old owner renewed a reclaimed lease")
+	}
+	if renewed, err := repository.RenewOCRLease(ctx, 1, "new-owner"); err != nil {
+		t.Fatal(err)
+	} else if !renewed {
+		t.Fatal("new owner could not renew its lease")
+	}
+	if err := repository.RetryOCRDocument(ctx, 1, "old-owner"); err == nil {
+		t.Fatal("old owner requeued a reclaimed document")
+	}
+	if err := repository.RetryOCRDocument(ctx, 1, "new-owner"); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	if err := repository.db.QueryRow(
+		"SELECT status FROM integrations_incomingdocument WHERE id = 1",
+	).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "downloaded" {
+		t.Fatalf("requeued status = %q, want downloaded", status)
 	}
 }
 
@@ -147,8 +213,8 @@ func TestRepositoryQueriesAndInsertsIdempotently(t *testing.T) {
 		).Scan(&staleStatus); err != nil {
 			t.Fatal(err)
 		}
-		if staleStatus != "downloaded" {
-			t.Fatalf("recovered document status = %q, want downloaded", staleStatus)
+		if staleStatus != "processing" {
+			t.Fatalf("startup reset document status = %q, want processing", staleStatus)
 		}
 		if err := repository.SetMissingGeminiKeyError(ctx); err != nil {
 			t.Fatal(err)
@@ -184,7 +250,7 @@ func TestRepositoryQueriesAndInsertsIdempotently(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		document, err := repository.ClaimNextOCRDocument(ctx)
+		document, err := repository.ClaimNextOCRDocument(ctx, "test-owner")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -192,7 +258,7 @@ func TestRepositoryQueriesAndInsertsIdempotently(t *testing.T) {
 			t.Fatalf("claimed document = %#v", document)
 		}
 		itemID := int64(7)
-		err = repository.SaveOCRTransactions(ctx, document.ID, []IncomingTransaction{
+		err = repository.SaveOCRTransactions(ctx, document.ID, document.Owner, []IncomingTransaction{
 			{
 				ReportDate: "2026-10-30",
 				ItemID:     &itemID,
@@ -275,7 +341,7 @@ func TestRepositoryQueriesAndInsertsIdempotently(t *testing.T) {
 			t.Fatalf("persisted row count = %d, want 2", count)
 		}
 
-		next, err := repository.ClaimNextOCRDocument(ctx)
+		next, err := repository.ClaimNextOCRDocument(ctx, "test-owner")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -285,7 +351,7 @@ func TestRepositoryQueriesAndInsertsIdempotently(t *testing.T) {
 		if err := repository.SetOCRIntegrationError(ctx, "quota exceeded"); err != nil {
 			t.Fatal(err)
 		}
-		if err := repository.RetryOCRDocument(ctx, 2); err != nil {
+		if err := repository.RetryOCRDocument(ctx, 2, next.Owner); err != nil {
 			t.Fatal(err)
 		}
 		if err := repository.db.QueryRow(
@@ -296,7 +362,7 @@ func TestRepositoryQueriesAndInsertsIdempotently(t *testing.T) {
 		if status != "downloaded" || lastError != "" {
 			t.Fatalf("retryable document status/error = %q/%q", status, lastError)
 		}
-		next, err = repository.ClaimNextOCRDocument(ctx)
+		next, err = repository.ClaimNextOCRDocument(ctx, "test-owner")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -315,7 +381,7 @@ func TestRepositoryQueriesAndInsertsIdempotently(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := repository.SaveOCRTransactions(ctx, 2, []IncomingTransaction{
+		if err := repository.SaveOCRTransactions(ctx, 2, next.Owner, []IncomingTransaction{
 			{Price: 1, Quantity: 1, RawCounts: []byte(`[1]`)},
 			{Price: 1, Quantity: 1, RawCounts: []byte(`[1]`)},
 		}); err == nil {
@@ -330,7 +396,7 @@ func TestRepositoryQueriesAndInsertsIdempotently(t *testing.T) {
 		if persistedCount != 0 {
 			t.Fatalf("rows persisted after failed transaction = %d, want 0", persistedCount)
 		}
-		if err := repository.MarkOCRDocumentError(ctx, 2, "invalid response"); err != nil {
+		if err := repository.MarkOCRDocumentError(ctx, 2, next.Owner, "invalid response"); err != nil {
 			t.Fatal(err)
 		}
 		if err := repository.db.QueryRow(
@@ -615,9 +681,10 @@ func TestSaveOCRTransactionsReplacesOnlyUnpostedRows(t *testing.T) {
 	testhelper.SetupTestSchema(t, repository.db)
 	_, err = repository.db.Exec(`
 		INSERT INTO integrations_incomingdocument
-			(id, document_type, dropbox_file_id, original_name, dropbox_path, local_file, status, created_at)
+			(id, document_type, dropbox_file_id, original_name, dropbox_path, local_file, status,
+				ocr_claim_owner, ocr_claim_until, created_at)
 		VALUES (9, 'product_report', 'id:replace-rows', 'report.pdf', '/report.pdf', 'report.pdf',
-			'processing', '2026-01-01');
+			'processing', 'test-owner', '2099-12-30 00:00:00', '2026-01-01');
 		INSERT INTO integrations_ocrintegrationstate (provider) VALUES ('gemini');
 	`)
 	if err != nil {
@@ -628,7 +695,7 @@ func TestSaveOCRTransactionsReplacesOnlyUnpostedRows(t *testing.T) {
 		{Price: 10, Quantity: 1, RawName: "posted-original", RawCounts: []byte(`[1]`)},
 		{Price: 20, Quantity: 2, RawName: "old-pending", RawCounts: []byte(`[2]`)},
 	}
-	if err := repository.SaveOCRTransactions(ctx, 9, initialRows); err != nil {
+	if err := repository.SaveOCRTransactions(ctx, 9, "test-owner", initialRows); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := repository.db.Exec(`
@@ -638,11 +705,19 @@ func TestSaveOCRTransactionsReplacesOnlyUnpostedRows(t *testing.T) {
 	`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := repository.db.Exec(`
+		UPDATE integrations_incomingdocument
+		SET status = 'processing', ocr_claim_owner = 'test-owner',
+			ocr_claim_until = '2099-12-30 00:00:00'
+		WHERE id = 9
+	`); err != nil {
+		t.Fatal(err)
+	}
 
 	replacement := []IncomingTransaction{
 		{Price: 30, Quantity: 3, RawName: "new-pending", RawCounts: []byte(`[3]`)},
 	}
-	if err := repository.SaveOCRTransactions(ctx, 9, replacement); err != nil {
+	if err := repository.SaveOCRTransactions(ctx, 9, "test-owner", replacement); err != nil {
 		t.Fatal(err)
 	}
 

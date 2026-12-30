@@ -82,6 +82,7 @@ type OCRDocument struct {
 	ID           int64
 	DocumentType string
 	LocalFile    string
+	Owner        string
 }
 
 type CatalogItem struct {
@@ -334,7 +335,7 @@ func (r *Repository) RecentIncomingDocuments(
 	return documents, nil
 }
 
-func (r *Repository) InitializeOCRState(ctx context.Context, ocrEnabled bool) error {
+func (r *Repository) InitializeOCRState(ctx context.Context, _ bool) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin OCR state initialization: %w", err)
@@ -348,15 +349,6 @@ func (r *Repository) InitializeOCRState(ctx context.Context, ocrEnabled bool) er
 		ON CONFLICT (provider) DO NOTHING
 	`), ocrProvider); err != nil {
 		return fmt.Errorf("ensure Gemini OCR integration state: %w", err)
-	}
-	if ocrEnabled {
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE integrations_incomingdocument
-			SET status = 'downloaded'
-			WHERE status = 'processing'
-		`); err != nil {
-			return fmt.Errorf("reset interrupted OCR documents: %w", err)
-		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit OCR state initialization: %w", err)
@@ -441,29 +433,43 @@ func (r *Repository) ActiveCatalog(ctx context.Context) ([]CatalogItem, error) {
 	return catalog, nil
 }
 
-func (r *Repository) ClaimNextOCRDocument(ctx context.Context) (*OCRDocument, error) {
+func (r *Repository) ClaimNextOCRDocument(ctx context.Context, owner string) (*OCRDocument, error) {
 	var document OCRDocument
 	lockClause := ""
 	if r.dialect == postgresDialect {
 		lockClause = "FOR UPDATE SKIP LOCKED"
 	}
+	nowSQL := "datetime('now')"
+	leaseUntilSQL := "datetime('now', '+5 minutes')"
+	if r.dialect == postgresDialect {
+		nowSQL = "CURRENT_TIMESTAMP"
+		leaseUntilSQL = "CURRENT_TIMESTAMP + interval '5 minutes'"
+	}
 	query := fmt.Sprintf(`
 		UPDATE integrations_incomingdocument
-		SET status = 'processing'
+		SET status = 'processing',
+			ocr_claim_owner = ?,
+			ocr_claim_until = %s
 		WHERE id = (
 			SELECT id
 			FROM integrations_incomingdocument
 			WHERE status = 'downloaded'
+				OR (
+					status = 'processing'
+					AND ocr_claim_until IS NOT NULL
+					AND ocr_claim_until < %s
+				)
 			ORDER BY created_at ASC
 			%s
 			LIMIT 1
 		)
-		RETURNING id, document_type, local_file
-	`, lockClause)
-	err := r.db.QueryRowContext(ctx, r.bind(query)).Scan(
+		RETURNING id, document_type, local_file, ocr_claim_owner
+	`, leaseUntilSQL, nowSQL, lockClause)
+	err := r.db.QueryRowContext(ctx, r.bind(query), owner).Scan(
 		&document.ID,
 		&document.DocumentType,
 		&document.LocalFile,
+		&document.Owner,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -474,13 +480,41 @@ func (r *Repository) ClaimNextOCRDocument(ctx context.Context) (*OCRDocument, er
 	return &document, nil
 }
 
-func (r *Repository) RetryOCRDocument(ctx context.Context, documentID int64) error {
-	if _, err := r.db.ExecContext(ctx, r.bind(`
+func (r *Repository) RenewOCRLease(ctx context.Context, documentID int64, owner string) (bool, error) {
+	leaseUntilSQL := "datetime('now', '+5 minutes')"
+	if r.dialect == postgresDialect {
+		leaseUntilSQL = "CURRENT_TIMESTAMP + interval '5 minutes'"
+	}
+	query := fmt.Sprintf(`
 		UPDATE integrations_incomingdocument
-		SET status = 'downloaded', error_message = ''
-		WHERE id = ?
-	`), documentID); err != nil {
+		SET ocr_claim_until = %s
+		WHERE id = ? AND status = 'processing' AND ocr_claim_owner = ?
+	`, leaseUntilSQL)
+	result, err := r.db.ExecContext(ctx, r.bind(query), documentID, owner)
+	if err != nil {
+		return false, fmt.Errorf("renew OCR lease for document %d: %w", documentID, err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("read renewed OCR lease for document %d: %w", documentID, err)
+	}
+	return affected == 1, nil
+}
+
+func (r *Repository) RetryOCRDocument(ctx context.Context, documentID int64, owner string) error {
+	result, err := r.db.ExecContext(ctx, r.bind(`
+		UPDATE integrations_incomingdocument
+		SET status = 'downloaded', error_message = '',
+			ocr_claim_owner = NULL, ocr_claim_until = NULL
+		WHERE id = ? AND status = 'processing' AND ocr_claim_owner = ?
+	`), documentID, owner)
+	if err != nil {
 		return fmt.Errorf("return OCR document %d to queue: %w", documentID, err)
+	}
+	if affected, err := result.RowsAffected(); err != nil {
+		return fmt.Errorf("read requeued OCR document %d: %w", documentID, err)
+	} else if affected != 1 {
+		return fmt.Errorf("OCR claim lost for document %d", documentID)
 	}
 	return nil
 }
@@ -488,14 +522,22 @@ func (r *Repository) RetryOCRDocument(ctx context.Context, documentID int64) err
 func (r *Repository) MarkOCRDocumentError(
 	ctx context.Context,
 	documentID int64,
+	owner string,
 	message string,
 ) error {
-	if _, err := r.db.ExecContext(ctx, r.bind(`
+	result, err := r.db.ExecContext(ctx, r.bind(`
 		UPDATE integrations_incomingdocument
-		SET status = 'error', error_message = ?
-		WHERE id = ?
-	`), message, documentID); err != nil {
+		SET status = 'error', error_message = ?,
+			ocr_claim_owner = NULL, ocr_claim_until = NULL
+		WHERE id = ? AND status = 'processing' AND ocr_claim_owner = ?
+	`), message, documentID, owner)
+	if err != nil {
 		return fmt.Errorf("mark OCR document %d as error: %w", documentID, err)
+	}
+	if affected, err := result.RowsAffected(); err != nil {
+		return fmt.Errorf("read errored OCR document %d: %w", documentID, err)
+	} else if affected != 1 {
+		return fmt.Errorf("OCR claim lost for document %d", documentID)
 	}
 	return nil
 }
@@ -505,11 +547,24 @@ func (r *Repository) MarkDocumentErrorByDropboxID(
 	dropboxID string,
 	message string,
 ) error {
-	if _, err := r.db.ExecContext(ctx, r.bind(`
+	nowSQL := "datetime('now')"
+	if r.dialect == postgresDialect {
+		nowSQL = "CURRENT_TIMESTAMP"
+	}
+	query := fmt.Sprintf(`
 		UPDATE integrations_incomingdocument
 		SET status = 'error', error_message = ?
-		WHERE dropbox_file_id = ? AND status IN ('downloaded', 'processing')
-	`), message, dropboxID); err != nil {
+		WHERE dropbox_file_id = ?
+			AND (
+				status = 'downloaded'
+				OR (
+					status = 'processing'
+					AND ocr_claim_until IS NOT NULL
+					AND ocr_claim_until < %s
+				)
+			)
+	`, nowSQL)
+	if _, err := r.db.ExecContext(ctx, r.bind(query), message, dropboxID); err != nil {
 		return fmt.Errorf("mark Dropbox document %q as error: %w", dropboxID, err)
 	}
 	return nil
@@ -518,6 +573,7 @@ func (r *Repository) MarkDocumentErrorByDropboxID(
 func (r *Repository) SaveOCRTransactions(
 	ctx context.Context,
 	documentID int64,
+	owner string,
 	transactions []IncomingTransaction,
 ) error {
 	tx, err := r.db.BeginTx(ctx, nil)
@@ -569,12 +625,19 @@ func (r *Repository) SaveOCRTransactions(
 			return fmt.Errorf("insert OCR row %d for document %d: %w", index+1, documentID, err)
 		}
 	}
-	if _, err := tx.ExecContext(ctx, r.bind(`
+	result, err := tx.ExecContext(ctx, r.bind(`
 		UPDATE integrations_incomingdocument
-		SET status = 'processed', error_message = ''
-		WHERE id = ?
-	`), documentID); err != nil {
+		SET status = 'processed', error_message = '',
+			ocr_claim_owner = NULL, ocr_claim_until = NULL
+		WHERE id = ? AND status = 'processing' AND ocr_claim_owner = ?
+	`), documentID, owner)
+	if err != nil {
 		return fmt.Errorf("mark OCR document %d as processed: %w", documentID, err)
+	}
+	if affected, err := result.RowsAffected(); err != nil {
+		return fmt.Errorf("read processed OCR document %d: %w", documentID, err)
+	} else if affected != 1 {
+		return fmt.Errorf("OCR claim lost for document %d", documentID)
 	}
 	if _, err := tx.ExecContext(ctx, r.bind(`
 		UPDATE integrations_ocrintegrationstate

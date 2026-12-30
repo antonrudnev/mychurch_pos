@@ -159,6 +159,19 @@ class IncomingDocument(models.Model):
         verbose_name="Текст ошибки",
         help_text="Описание ошибки обработки конкретного файла, если она возникла.",
     )
+    ocr_claim_owner = models.CharField(
+        max_length=36,
+        null=True,
+        blank=True,
+        editable=False,
+        verbose_name="Владелец lease OCR",
+    )
+    ocr_claim_until = models.DateTimeField(
+        null=True,
+        blank=True,
+        editable=False,
+        verbose_name="Истечение lease OCR",
+    )
     created_at = models.DateTimeField(
         auto_now_add=True,
         db_index=True,

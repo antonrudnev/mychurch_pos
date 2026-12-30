@@ -1156,7 +1156,7 @@ class NewProductTransactionView(PermissionRequiredMixin, TemplateView):
                 )
             if item is None:
                 item_type_handle = 'product-other'
-                item_type = ItemType.objects.filter(handle__iexact=item_type_handle).first()
+                item_type = ItemType.objects.filter(handle=item_type_handle).first()
                 if item_type is None:
                     item_type = ItemType.objects.create(
                         name='Прочие товары',

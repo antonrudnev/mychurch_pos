@@ -303,7 +303,7 @@ class CashReportView(BaseReportView):
         debt_lend_total = (
             Transaction.objects
             .filter(
-                item__handle__iexact=prefix,
+                item__handle=prefix,
                 is_deleted=False,
                 created_at__date__range=date_range,
             )
@@ -315,7 +315,7 @@ class CashReportView(BaseReportView):
         debt_repay_total = (
             Transaction.objects
             .filter(
-                item__handle__iexact=prefix,
+                item__handle=prefix,
                 is_deleted=False,
                 created_at__date__range=date_range,
             )
@@ -327,7 +327,7 @@ class CashReportView(BaseReportView):
         qr_payment_data = (
             Transaction.objects
             .filter(
-                item__handle__iexact=prefix,
+                item__handle=prefix,
                 is_deleted=False,
                 created_at__date__range=date_range,
             )
@@ -339,7 +339,7 @@ class CashReportView(BaseReportView):
         bank_terminal_total = (
         Transaction.objects
         .filter(
-            item__handle__iexact=prefix,
+            item__handle=prefix,
             is_deleted=False,
             created_at__date__range=date_range,
             )
@@ -349,7 +349,7 @@ class CashReportView(BaseReportView):
         bank_terminal_data_query = (
             Transaction.objects
             .filter(
-                item__handle__iexact=prefix,
+                item__handle=prefix,
                 is_deleted=False,
                 created_at__date__range=date_range,
             )
@@ -372,7 +372,7 @@ class CashReportView(BaseReportView):
         cash_register_last = (
             Transaction.objects
             .filter(
-                item__handle__iexact=prefix,
+                item__handle=prefix,
                 is_deleted=False,
                 created_at__date__range=date_range,
             )
@@ -384,7 +384,7 @@ class CashReportView(BaseReportView):
         cash_deposit_last = (
             Transaction.objects
             .filter(
-                item__handle__iexact=prefix,
+                item__handle=prefix,
                 is_deleted=False,
                 created_at__date__range=date_range,
             )
@@ -396,7 +396,7 @@ class CashReportView(BaseReportView):
         staff_total = (
             Transaction.objects
             .filter(
-                item__item_type__handle__iexact=prefix,
+                item__item_type__handle=prefix,
                 is_deleted=False,
                 created_at__date__range=date_range,
             )
@@ -405,7 +405,7 @@ class CashReportView(BaseReportView):
         )
         staff_data = (
             Item.objects
-            .filter(item_type__handle__iexact=prefix)
+            .filter(item_type__handle=prefix)
             .annotate(
                 first_dash=StrIndex('handle', Value('-')),
                 second_dash_in_tail=Case(
@@ -449,7 +449,7 @@ class CashReportView(BaseReportView):
         donate_total = (
             Transaction.objects
             .filter(
-                item__handle__iexact=prefix,
+                item__handle=prefix,
                 is_deleted=False,
                 created_at__date__range=date_range,
             )
@@ -461,7 +461,7 @@ class CashReportView(BaseReportView):
         other_treby_data = (
             Transaction.objects
             .filter(
-                item__item_type__handle__iexact=prefix,
+                item__item_type__handle=prefix,
                 is_deleted=False,
                 created_at__date__range=date_range,
             )
@@ -475,7 +475,7 @@ class CashReportView(BaseReportView):
         other_expense_data = (
             Transaction.objects
             .filter(
-                item__item_type__handle__iexact=prefix,
+                item__item_type__handle=prefix,
                 is_deleted=False,
                 created_at__date__range=date_range,
             )

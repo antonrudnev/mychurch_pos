@@ -28,6 +28,8 @@ func SetupTestSchema(t *testing.T, db *sql.DB) {
 			file_size BIGINT NOT NULL DEFAULT 0,
 			status TEXT NOT NULL DEFAULT 'downloaded',
 			error_message TEXT NOT NULL DEFAULT '',
+			ocr_claim_owner TEXT,
+			ocr_claim_until TIMESTAMP,
 			created_at TIMESTAMP NOT NULL
 		);
 		CREATE TABLE integrations_ocrintegrationstate (

@@ -3,6 +3,7 @@ package ocr
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"image"
@@ -29,6 +30,7 @@ const (
 	geminiBackoff        = 30 * time.Second
 	syncTriggerInterval  = 90 * time.Second
 	geminiRequestTimeout = 2 * time.Minute
+	leaseRenewInterval   = 30 * time.Second
 	errorSaveLimit       = 5 * time.Second
 	maxDocumentBytes     = 25 << 20
 )
@@ -95,6 +97,7 @@ type OCRWorker struct {
 	registry      *parsers.Registry
 	logger        *slog.Logger
 	onMissingFile func()
+	owner         string
 }
 
 func NewWorker(
@@ -112,6 +115,10 @@ func NewWorker(
 	if err != nil {
 		return nil, fmt.Errorf("create Gemini client: %w", err)
 	}
+	owner := make([]byte, 16)
+	if _, err := rand.Read(owner); err != nil {
+		return nil, fmt.Errorf("generate OCR worker owner: %w", err)
+	}
 	return &OCRWorker{
 		repository:    repository,
 		model:         genaiModelClient{client: client},
@@ -119,6 +126,7 @@ func NewWorker(
 		registry:      parsers.NewRegistry(),
 		logger:        logger,
 		onMissingFile: onMissingFile,
+		owner:         fmt.Sprintf("%x-%x-%x-%x-%x", owner[0:4], owner[4:6], owner[6:8], owner[8:10], owner[10:16]),
 	}, nil
 }
 
@@ -148,7 +156,7 @@ func (w *OCRWorker) Run(ctx context.Context) {
 			continue
 		}
 
-		document, err := w.repository.ClaimNextOCRDocument(ctx)
+		document, err := w.repository.ClaimNextOCRDocument(ctx, w.owner)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -165,7 +173,16 @@ func (w *OCRWorker) Run(ctx context.Context) {
 			}
 			continue
 		}
-		if err := w.process(ctx, *document); err != nil {
+		processCtx, cancelProcess := context.WithCancel(ctx)
+		renewDone := make(chan struct{})
+		go func() {
+			defer close(renewDone)
+			w.renewLease(processCtx, *document, cancelProcess)
+		}()
+		err = w.process(processCtx, *document)
+		cancelProcess()
+		<-renewDone
+		if err != nil {
 			var processingErr *processingError
 			if !errors.As(err, &processingErr) {
 				processingErr = &processingError{kind: retryableFailure, err: err}
@@ -223,7 +240,7 @@ func (w *OCRWorker) recordFailure(
 	defer cancel()
 
 	if ctx.Err() != nil {
-		if err := w.repository.RetryOCRDocument(updateCtx, document.ID); err != nil {
+		if err := w.repository.RetryOCRDocument(updateCtx, document.ID, document.Owner); err != nil {
 			w.logger.Error("Could not requeue interrupted OCR document", "document_id", document.ID, "error", err)
 		}
 		return false
@@ -231,7 +248,7 @@ func (w *OCRWorker) recordFailure(
 
 	switch failure.kind {
 	case fileFailure:
-		if err := w.repository.MarkOCRDocumentError(updateCtx, document.ID, failure.Error()); err != nil {
+		if err := w.repository.MarkOCRDocumentError(updateCtx, document.ID, document.Owner, failure.Error()); err != nil {
 			w.logger.Error("Could not save OCR document error", "document_id", document.ID, "error", err)
 		}
 		if err := w.repository.ClearOCRIntegrationError(updateCtx); err != nil {
@@ -241,11 +258,11 @@ func (w *OCRWorker) recordFailure(
 		if err := w.repository.SetOCRIntegrationError(updateCtx, failure.Error()); err != nil {
 			w.logger.Error("Could not save Gemini OCR integration error", "error", err)
 		}
-		if err := w.repository.RetryOCRDocument(updateCtx, document.ID); err != nil {
+		if err := w.repository.RetryOCRDocument(updateCtx, document.ID, document.Owner); err != nil {
 			w.logger.Error("Could not requeue OCR document after Gemini failure", "document_id", document.ID, "error", err)
 		}
 	case retryableFailure:
-		if err := w.repository.RetryOCRDocument(updateCtx, document.ID); err != nil {
+		if err := w.repository.RetryOCRDocument(updateCtx, document.ID, document.Owner); err != nil {
 			w.logger.Error("Could not requeue OCR document after system failure", "document_id", document.ID, "error", err)
 		}
 	}
@@ -332,10 +349,32 @@ func (w *OCRWorker) process(ctx context.Context, document storage.OCRDocument) e
 	if err != nil {
 		return fileError(fmt.Errorf("parse Gemini response for document %d: %w", document.ID, err))
 	}
-	if err := w.repository.SaveOCRTransactions(ctx, document.ID, transactions); err != nil {
+	if err := w.repository.SaveOCRTransactions(ctx, document.ID, document.Owner, transactions); err != nil {
 		return retryableError(err)
 	}
 	return nil
+}
+
+func (w *OCRWorker) renewLease(ctx context.Context, document storage.OCRDocument, cancel context.CancelFunc) {
+	ticker := time.NewTicker(leaseRenewInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			renewed, err := w.repository.RenewOCRLease(ctx, document.ID, document.Owner)
+			if err != nil {
+				w.logger.Error("Could not renew OCR lease", "document_id", document.ID, "error", err)
+				continue
+			}
+			if !renewed {
+				w.logger.Error("OCR claim lost while processing", "document_id", document.ID)
+				cancel()
+				return
+			}
+		}
+	}
 }
 
 func (w *OCRWorker) missingLocalFileError(filePath string, err error) error {
